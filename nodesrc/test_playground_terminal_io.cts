@@ -180,3 +180,278 @@ test("interruption while waiting for GUI resources never launches a stale progra
         shell.dispose();
     }
 });
+
+test("Stop during editor preparation never compiles, writes or starts the old program", async () => {
+    const { Shell } = await built("terminal/shell");
+    const { trackPreparation } = await built("runtime/prepared-run");
+    const compiler = { moduleUrl: "compiler.js", wasmUrl: "compiler.wasm" };
+    const shell = new Shell({ print() {} }, null);
+    shell.resolveCompilerAssetUrls = () => compiler;
+    shell.vfs.writeFile("/wait.nepl", "source");
+    const request = {
+        path: "/wait.nepl", text: "source", compiler, vfsSnapshot: shell.vfs.serializeForCompile(),
+    };
+    let finish!: (message: unknown) => void;
+    const analysis = new Promise(resolve => { finish = resolve; });
+    trackPreparation(shell.vfs, request, analysis);
+    let calls = 0;
+    shell.runWorkerProcess = async () => { calls++; };
+    try {
+        const command = shell.executeLine("neplg2 run -i /wait.nepl");
+        assert.equal(shell.isRunning, true);
+        shell.interrupt({ report: false });
+        const wasm = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+        finish({ prepared: { wasm, module: new WebAssembly.Module(wasm) } });
+        await command;
+        assert.equal(calls, 0);
+        assert.equal(shell.vfs.exists("/out.wasm"), false);
+        assert.equal(shell.isRunning, false);
+    } finally {
+        shell.dispose();
+    }
+});
+
+test("wasmi sends the runtime files mounted during preflight", async () => {
+    const { Shell } = await built("terminal/shell");
+    let ready!: (msg: null) => void;
+    const preflight = new Promise<null>(resolve => { ready = resolve; });
+    const shell = new Shell({ print() {} }, null, { beforeWasmExecution: () => preflight });
+    shell.vfs.writeFile("wait.wasm", Uint8Array.of(0));
+    let received: Uint8Array | undefined;
+    shell.createWorker = () => ({
+        onmessage: null as null | ((e: { data: unknown }) => void),
+        terminate() {},
+        postMessage(message: { type: string; vfsData: Record<string, Uint8Array> }) {
+            if (message.type !== "run-wasm") return;
+            received = message.vfsData["/fonts/fixture.ttf"];
+            this.onmessage!({ data: { type: "exit", code: 0 } });
+        },
+    });
+    try {
+        const command = shell.executeLine("wasmi wait.wasm");
+        shell.vfs.writeFile("/fonts/fixture.ttf", Uint8Array.of(1, 2, 3));
+        ready(null);
+        await command;
+        assert.deepEqual(received, Uint8Array.of(1, 2, 3));
+    } finally {
+        shell.dispose();
+    }
+});
+
+test("reusing a GUI window number after Stop ignores late output, exit and error events", async () => {
+    const { Shell } = await built("terminal/shell");
+    const bridge = await built("gui-preview/runtime-bridge");
+    const input = await built("gui-preview/input-bridge");
+    const queue = await built("gui-preview/shared-event-queue");
+    const history: string[] = [];
+    const presenter = {
+        presentHostFrame(frame: { windowId: number }) {
+            history.push("open " + frame.windowId);
+            return { kind: "ok", value: "window" };
+        },
+        closeHostFrameWindow(id: number) {
+            history.push("close " + id);
+            return { kind: "ok", value: "window" };
+        },
+    };
+    bridge.registerGuiWebRuntimePresenter(presenter);
+    const shell = new Shell({ print() {}, write(text: string) { history.push(text); } }, null);
+    shell.vfs.writeFile("wait.wasm", Uint8Array.of(0));
+    type Send = (message: unknown) => void;
+    let launched!: (callbacks: { send: Send; fail: () => void }) => void;
+    shell.createWorker = () => ({
+        onmessage: null as null | ((e: { data: unknown }) => void),
+        onerror: null as null | ((e: { message: string }) => void),
+        terminate() {},
+        postMessage(message: { type: string }) {
+            if (message.type !== "run-wasm") return;
+            const receive = this.onmessage!;
+            const error = this.onerror!;
+            const send: Send = data => receive({ data });
+            const frame = "NEPLG2_GUI_FRAME_BEGIN 7 22 33 Window\nNEPLG2_GUI_FRAME_END\n";
+            send({ type: "stdout", fd: 1, data: new TextEncoder().encode(frame) });
+            launched({ send, fail: () => error({ message: "late" }) });
+        },
+    });
+    const start = async () => {
+        const ready = new Promise<{ send: Send; fail: () => void }>(resolve => { launched = resolve; });
+        const command = shell.executeLine("wasmi wait.wasm");
+        return { ...(await ready), command };
+    };
+    try {
+        const first = await start();
+        shell.interrupt({ report: false });
+        await first.command;
+        const second = await start();
+        first.send({ type: "stdout", fd: 1, data: new TextEncoder().encode("late") });
+        first.send({ type: "exit", code: 0 });
+        first.fail();
+        assert.equal(shell.isRunning, true);
+        assert.deepEqual(history, ["open 7", "close 7", "open 7"]);
+        const animate = "NEPLG2_GUI_ANIMATE_MS 7 1 60000\n";
+        second.send({ type: "stdout", fd: 1, data: new TextEncoder().encode(animate) });
+        assert.equal(shell.guiRuntimeTimers.size, 1);
+        input.queueGuiWebInputEvent({
+            kind: "window", windowId: 7, windowKind: "close-requested", size: { width: 22, height: 33 },
+        });
+        assert.deepEqual(queue.takeGuiWebSharedInputEvent(shell.ensureGuiInputBuffer()), {
+            kind: "event",
+            event: { kind: "window", windowId: 7, windowKind: "close-requested", width: 22, height: 33 },
+        });
+        assert.equal(shell.isRunning, true, "NEPL must be able to release its own resources");
+        second.send({ type: "exit", code: 0 });
+        await second.command;
+        assert.equal(shell.guiRuntimeTimers.size, 0);
+        assert.deepEqual(history, ["open 7", "close 7", "open 7", "close 7"]);
+    } finally {
+        shell.dispose();
+        input.resetGuiWebInputEvents();
+        bridge.clearGuiWebRuntimePresenter(presenter);
+    }
+});
+
+test("two terminals using window 7 keep their frames, input and cleanup separate", async () => {
+    const { Shell } = await built("terminal/shell");
+    const runtime = await built("gui-preview/runtime-bridge");
+    const input = await built("gui-preview/input-bridge");
+    const queue = await built("gui-preview/shared-event-queue");
+    const video = await built("gui-preview/video-memory-host-abi");
+    const opened: number[] = [];
+    const closed: number[] = [];
+    const record = ({ windowId }: { windowId: number }) => {
+        opened.push(windowId);
+        return { kind: "ok", value: String(windowId) };
+    };
+    const presenter = {
+        presentHostFrame: record,
+        presentVideoMemorySurface: record,
+        closeHostFrameWindow(id: number) {
+            closed.push(id);
+            return { kind: "ok", value: String(id) };
+        },
+    };
+    runtime.registerGuiWebRuntimePresenter(presenter);
+    const left = new Shell({}, null);
+    const right = new Shell({}, null);
+    const frame = { kind: "frame", frame: { windowId: 7, title: "Fixture", width: 22, height: 33, commands: [] } };
+    try {
+        left.guiRuntimeInputActive = true;
+        right.guiRuntimeInputActive = true;
+        left.handleGuiStdoutProtocolEvents([frame]);
+        const ack = video.createGuiVideoMemoryHostAckBuffer().value;
+        right.handleGuiVideoMemoryPresentMessage({
+            windowId: 7, title: "Fixture", buffer: new SharedArrayBuffer(8), ack,
+        });
+        assert.equal(video.waitGuiVideoMemoryHostAck(ack, 0), video.GUI_VIDEO_MEMORY_HOST_STATUS_OK);
+        right.handleGuiStdoutProtocolEvents([frame]);
+        assert.equal(opened[0], 7);
+        assert.notEqual(opened[1], opened[0]);
+        assert.equal(opened[2], opened[1]);
+
+        input.queueGuiWebInputEvent({
+            kind: "action", windowId: opened[1], actionId: 19, point: { x: 3, y: 2 },
+        });
+        assert.equal(queue.takeGuiWebSharedInputEvent(left.ensureGuiInputBuffer()).kind, "empty");
+        const received = queue.takeGuiWebSharedInputEvent(right.ensureGuiInputBuffer());
+        assert.equal(received.kind, "event");
+        assert.equal(received.event.windowId, 7);
+        assert.equal(received.event.actionId, 19);
+
+        input.queueGuiWebInputEvent({
+            kind: "window", windowId: opened[0], windowKind: "close-requested", size: { width: 22, height: 33 },
+        });
+        assert.equal(queue.takeGuiWebSharedInputEvent(right.ensureGuiInputBuffer()).kind, "empty");
+        assert.deepEqual(queue.takeGuiWebSharedInputEvent(left.ensureGuiInputBuffer()), {
+            kind: "event",
+            event: { kind: "window", windowId: 7, windowKind: "close-requested", width: 22, height: 33 },
+        });
+        left.dispose();
+        assert.deepEqual(closed, [7]);
+        right.handleGuiStdoutProtocolEvents([frame]);
+        assert.equal(opened[3], opened[1]);
+        right.dispose();
+        assert.deepEqual(closed, [7, opened[1]]);
+    } finally {
+        left.dispose();
+        right.dispose();
+        input.resetGuiWebInputEvents();
+        runtime.clearGuiWebRuntimePresenter(presenter);
+    }
+});
+
+async function compilationFixture() {
+    const { Shell } = await built("terminal/shell");
+    const { VFS } = await built("runtime/vfs");
+    const vfs = new VFS();
+    const binary = (value: number) => Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 0, 2, 0, value);
+    const outputs = new Map<string, [number, number][]>();
+    const launch = (name: string) => {
+        const lines: string[] = [];
+        const runs: [number, number][] = [];
+        const shell = new Shell({ print(text: string) { lines.push(text); } }, vfs);
+        outputs.set(name, runs);
+        shell.env.set("TERMINAL", name);
+        shell.resolveCompilerAssetUrls = () => ({ moduleUrl: "compiler.js", wasmUrl: "compiler.wasm" });
+        let send!: (data: unknown) => void;
+        shell.createWorker = () => ({
+            onmessage: null as null | ((e: { data: unknown }) => void),
+            terminate() {},
+            postMessage(message: { type: string; env: Record<string, string>; bin: Uint8Array; vfsData: Record<string, Uint8Array> }) {
+                if (message.type === "execute-neplg2") {
+                    const receive = this.onmessage!;
+                    send = data => receive({ data });
+                } else if (message.type === "run-wasm") {
+                    outputs.get(message.env.TERMINAL)!.push([message.bin.at(-1)!, message.vfsData["/out.wasm"].at(-1)!]);
+                    this.onmessage!({ data: { type: "exit", code: 0 } });
+                }
+            },
+        });
+        vfs.writeFile("/" + name + ".nepl", name);
+        const command = shell.executeLine("neplg2 run -i /" + name + ".nepl");
+        return {
+            shell, command, lines, runs,
+            result: (value: number) => send({ type: "compile_result", outputs: { wasm: binary(value) } }),
+            exit: () => send({ type: "exit", code: 0 }),
+        };
+    };
+    return { vfs, binary, launch };
+}
+
+test("concurrent terminals execute their own compilation result when both write out.wasm", async () => {
+    const { vfs, binary, launch } = await compilationFixture();
+    const left = launch("left");
+    const right = launch("right");
+    try {
+        left.result(3);
+        right.result(7);
+        left.exit();
+        right.exit();
+        await Promise.all([left.command, right.command]);
+        assert.deepEqual(left.runs, [[3, 3]]);
+        assert.deepEqual(right.runs, [[7, 7]]);
+        assert.deepEqual(vfs.readFile("/out.wasm"), binary(7));
+    } finally {
+        left.shell.dispose();
+        right.shell.dispose();
+    }
+});
+
+for (const name of ["missing", "readonly"]) {
+    test("never start an old executable when output is " + name, async () => {
+        const { vfs, binary, launch } = await compilationFixture();
+        vfs.writeFile("/out.wasm", binary(1));
+        if (name === "readonly") vfs.setReadOnly("/out.wasm");
+        const current = launch(name);
+        try {
+            if (name === "readonly") current.result(2);
+            current.exit();
+            await current.command;
+            assert.match(current.lines.at(-1)!, name === "readonly" ? /read-only/ : /runnable wasm binary/);
+            assert.deepEqual(current.runs, []);
+            assert.deepEqual(vfs.readFile("/out.wasm"), binary(1));
+            assert.equal(current.shell.isRunning, false);
+        } finally {
+            current.shell.dispose();
+        }
+    });
+}

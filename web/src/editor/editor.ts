@@ -185,28 +185,66 @@ class CanvasEditor {
             this.inputHandler.bindEvents();
         }
         if (this.options.autoRender) {
-            requestAnimationFrame(this.renderer.renderLoop.bind(this.renderer));
+            this.renderer.start();
         }
+    }
+    dispose() {
+        this.cursorDerivedHighlightVersion++;
+        clearTimeout(this.cursorDerivedHighlightTimer);
+        this.cursorDerivedHighlightTimer = null;
+        this.languageProvider = null;
+        this.inputHandler.dispose();
+        this.renderer.dispose();
     }
     registerLanguageProvider(languageId, provider) {
         this.languageProvider = provider;
+        this.cursorAnalysis = null;
+        let previousPayload = null;
         this.languageProvider.onUpdate((data) => {
+            if (this.languageProvider !== provider) return;
             const hasAnalysisMetadata = data.analysis && typeof data.analysis === 'object';
             const canUseSemanticDerivedPayload = !hasAnalysisMetadata || data.analysis.isFresh === true;
 
-            // 1) トークン/診断は「startIndex」でソートしておく（描画側での走査を単純化）
-            const lexicalTokens = (data.tokens || []).slice();
-            const semanticHighlightTokens = canUseSemanticDerivedPayload ? (data.semanticHighlightTokens || []).slice() : [];
-            this.tokens = lexicalTokens.concat(semanticHighlightTokens).sort((a, b) => a.startIndex - b.startIndex);
-            this.diagnostics = canUseSemanticDerivedPayload
-                ? (data.diagnostics || []).slice().sort((a, b) => a.startIndex - b.startIndex)
-                : [];
+            // 遅れて構文木が届いたときは、同じ解析結果に対する折り畳みだけを更新する。
+            const unchanged = previousPayload?.analysis?.isFresh === true
+                && previousPayload.analysis === data.analysis
+                && previousPayload.tokens === data.tokens
+                && previousPayload.semanticHighlightTokens === data.semanticHighlightTokens
+                && previousPayload.diagnostics === data.diagnostics
+                && previousPayload.config === data.config;
+            previousPayload = data;
+            if (!unchanged) {
+                // 1) トークン/診断は「startIndex」でソートしておく（描画側での走査を単純化）
+                const lexicalTokens = data.tokens || [];
+                const semanticHighlightTokens = canUseSemanticDerivedPayload ? data.semanticHighlightTokens || [] : [];
+                // 同じ字句範囲の表示は意味解析の分類で確定する。配色の優先順位には依存しない。
+                if (hasAnalysisMetadata && window.NEPLPlaygroundLanguageAnalysis?.overlayTokens) {
+                    this.tokens = window.NEPLPlaygroundLanguageAnalysis.overlayTokens(lexicalTokens, semanticHighlightTokens);
+                } else {
+                    this.tokens = lexicalTokens.concat(semanticHighlightTokens).sort((a, b) => a.startIndex - b.startIndex);
+                }
+                this.diagnostics = canUseSemanticDerivedPayload
+                    ? (data.diagnostics || []).slice().sort((a, b) => a.startIndex - b.startIndex)
+                    : [];
+            }
 
             // 2) 折り畳み範囲
             this.foldingRanges = canUseSemanticDerivedPayload ? data.foldingRanges || [] : [];
             this.foldingRangeByStartLine = new Map();
             for (const r of this.foldingRanges) {
                 this.foldingRangeByStartLine.set(r.startLine, r);
+            }
+
+            if (unchanged) return;
+
+            // 暫定表示の間にカーソルのタイマーが終了することがある。
+            // 新しい版が確定し、照会の予約がない場合だけ改めて予約する。
+            this.cursorAnalysis = data.analysis;
+            if (!canUseSemanticDerivedPayload) {
+                this.highlightedOccurrences = [];
+            } else if (hasAnalysisMetadata && this.cursorDerivedHighlightTimer === null
+                && typeof provider.getOccurrences === 'function') {
+                this.scheduleCursorDerivedHighlights(0);
             }
 
             // 3) 言語設定
@@ -253,14 +291,14 @@ class CanvasEditor {
      */
     updateText(text) {
         if (this.languageProvider) {
-            this.languageProvider.updateText(this.normalizeEditorText(text));
+            this.languageProvider.updateText(text === this.text ? this.text : this.normalizeEditorText(text));
         }
     }
     replaceDocumentText(text) {
         if (!this.languageProvider) {
             return;
         }
-        const normalized = this.normalizeEditorText(text);
+        const normalized = text === this.text ? this.text : this.normalizeEditorText(text);
         if (typeof this.languageProvider.replaceDocumentText === 'function') {
             this.languageProvider.replaceDocumentText(normalized);
             return;
@@ -268,9 +306,8 @@ class CanvasEditor {
         this.languageProvider.updateText(normalized);
     }
     replaceDocument(document) {
-        const normalized = this.normalizeEditorText(document?.text);
         this.applyResolvedEditorState({
-            text: normalized,
+            text: document?.text,
             cursor: 0,
             selectionStart: 0,
             selectionEnd: 0,
@@ -279,7 +316,7 @@ class CanvasEditor {
             clearFolds: true,
             resetScroll: true,
             clearDerivedHighlights: true,
-            replaceDocumentText: false,
+            notifyProvider: false,
         });
         if (!this.languageProvider) {
             return;
@@ -287,12 +324,12 @@ class CanvasEditor {
         if (typeof this.languageProvider.replaceDocument === 'function') {
             this.languageProvider.replaceDocument({
                 path: document?.path ?? null,
-                text: normalized,
+                text: this.text,
                 editable: document?.editable !== false,
             });
             return;
         }
-        this.replaceDocumentText(normalized);
+        this.replaceDocumentText(this.text);
     }
     resizeEditor() {
         const container = this.canvas.parentElement;
@@ -309,10 +346,7 @@ class CanvasEditor {
         this.canvas.style.height = `${rect.height}px`;
         this.canvas.width = newWidth;
         this.canvas.height = newHeight;
-        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        this.ctx.scale(dpr, dpr);
-        this.ctx.font = this.font;
-        this.ctx.textBaseline = 'middle';
+        this.renderer.restoreContext();
         this.visibleLines = Math.floor((rect.height - this.geom.padding * 2) / this.geom.lineHeight);
         this.scrollToCursor();
     }
@@ -384,7 +418,7 @@ class CanvasEditor {
         if (!nextState) {
             return false;
         }
-        const normalizedText = this.normalizeEditorText(nextState.text);
+        const normalizedText = nextState.text === this.text ? this.text : this.normalizeEditorText(nextState.text);
         const textChanged = normalizedText !== this.text;
         this.text = normalizedText;
         this.cursor = Math.max(0, Math.min(this.text.length, Number(nextState.cursor ?? 0)));
@@ -425,7 +459,7 @@ class CanvasEditor {
         }
         this.scrollToCursor();
         this.resetCursorBlink();
-        if (textChanged) {
+        if (textChanged && options.notifyProvider !== false) {
             if (options.replaceDocumentText) {
                 this.replaceDocumentText(this.text);
             }
@@ -502,8 +536,8 @@ class CanvasEditor {
             this.onCursorChange(this.cursor);
     }
     updateLines() {
-        this.text = this.normalizeEditorText(this.text);
-        this.lines = this.text.split(/\r\n|\n|\r/);
+        // 本文の改行は、編集状態を反映するときに LF に統一する。
+        this.lines = this.text.split('\n');
 
         // 行の開始インデックス（文字インデックス→行/列変換や描画の高速化に使う）
         this.lineStartIndices = new Array(this.lines.length);
@@ -558,7 +592,8 @@ class CanvasEditor {
         const lineCount = this.lines.length;
 
         const normalizeLineSegments = (segments, priority) => {
-            const sorted = (segments || []).slice().sort((left, right) =>
+            if (segments.length < 2) return segments;
+            const sorted = segments.sort((left, right) =>
                 left.startCol - right.startCol ||
                 left.endCol - right.endCol ||
                 priority(left) - priority(right)
@@ -795,7 +830,9 @@ class CanvasEditor {
             if (version !== this.cursorDerivedHighlightVersion) {
                 return;
             }
-            await this.updateOccurrencesHighlight();
+            if (!this.cursorAnalysis || this.cursorAnalysis.isFresh) {
+                await this.updateOccurrencesHighlight();
+            }
             if (version !== this.cursorDerivedHighlightVersion) {
                 return;
             }
@@ -809,28 +846,30 @@ class CanvasEditor {
             this.domUI.hideCompletion();
             return;
         }
-        const cursor = this.cursor;
-        const occurrences = await this.languageProvider.getOccurrences(cursor);
-        if (cursor !== this.cursor) {
+        const { cursor, languageProvider, cursorAnalysis, cursorDerivedHighlightVersion } = this;
+        const occurrences = await languageProvider.getOccurrences(cursor);
+        if (cursor !== this.cursor || languageProvider !== this.languageProvider
+            || cursorAnalysis !== this.cursorAnalysis || cursorDerivedHighlightVersion !== this.cursorDerivedHighlightVersion) {
             return;
         }
         this.highlightedOccurrences = (occurrences || []).slice().sort((a, b) => a.startIndex - b.startIndex);
     }
     async updateBracketMatching() {
-        if (!this.languageProvider) {
+        if (typeof this.languageProvider?.getBracketMatch !== 'function') {
             this.bracketHighlights = [];
             return;
         }
-        const cursor = this.cursor;
-        const matches = await this.languageProvider.getBracketMatch(cursor);
-        if (cursor !== this.cursor) {
+        const { cursor, languageProvider, cursorDerivedHighlightVersion } = this;
+        const matches = await languageProvider.getBracketMatch(cursor);
+        if (cursor !== this.cursor || languageProvider !== this.languageProvider
+            || cursorDerivedHighlightVersion !== this.cursorDerivedHighlightVersion) {
             return;
         }
         this.bracketHighlights = (matches || []).slice().sort((a, b) => a.startIndex - b.startIndex);
     }
     scrollToCursor() {
         const rect = this.canvas.parentElement.getBoundingClientRect();
-        const { x: cursorX, y: cursorY } = this.utils.getCursorCoords(this.cursor, this.lines, this.lineYPositions);
+        const { x: cursorX, y: cursorY } = this.utils.getCursorCoords(this.cursor, this.lines, this.lineYPositions, this.indexToRowCol(this.cursor));
         if (cursorY < 0)
             return; // Cursor is in a folded line
         const visibleTop = this.scrollY;
@@ -851,7 +890,7 @@ class CanvasEditor {
     updateTextareaPosition() {
         if (!this.isFocused)
             return;
-        const coords = this.utils.getCursorCoords(this.cursor, this.lines, this.lineYPositions);
+        const coords = this.utils.getCursorCoords(this.cursor, this.lines, this.lineYPositions, this.indexToRowCol(this.cursor));
         if (coords.y < 0)
             return; // Cursor is in folded code, hide textarea
         const relativeX = coords.x - this.scrollX;

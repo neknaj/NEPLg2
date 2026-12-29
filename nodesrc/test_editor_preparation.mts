@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
-import { createRequire } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
-import { preparedRun, trackPreparation } from "../web/src/runtime/prepared-run.ts";
+import { preparationCancelled, preparedRun, schedulePreparation, trackPreparation } from "../web/src/runtime/prepared-run.ts";
 
 const require = createRequire(import.meta.url);
 const { loadCompilerFromCandidates } = require("./compiler_loader.js");
@@ -240,4 +240,194 @@ test("準備中の結果を共有し、依存先と設定が異なる要求を�
     assert.equal(preparedRun(workspace, request), null);
     trackPreparation(workspace, input, Promise.resolve({}));
     assert.equal(await preparedRun(workspace, request), null);
+});
+
+function preparationFixture() {
+    const fs = require("node:fs");
+    const vm = require("node:vm");
+    const compiler = { moduleUrl: "compiler.js", wasmUrl: "compiler.wasm" };
+    const document = (entryPath: string) => ({
+        entryPath, compiler, source: "source " + entryPath,
+        compileVfsData: { [entryPath]: "source " + entryPath },
+        compilerMode: "rust", emitValues: ["wasm"], attachSource: false,
+    });
+    const workspace = { serializeForCompile: () => ({}) };
+    const timers = new Set<() => void>();
+    const workers: SimulatedWorker[] = [];
+    const wasm = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+    const output = { wasm, module: new WebAssembly.Module(wasm) };
+    class SimulatedWorker {
+        requests: { requestId: number; path: string }[] = [];
+        terminated = false;
+        onmessage!: (event: { data: object }) => void;
+        onmessageerror!: () => void;
+        onerror!: (event: { message: string }) => void;
+        constructor() { workers.push(this); }
+        postMessage(request: { requestId: number; path: string }) { this.requests.push(request); }
+        terminate() { this.terminated = true; }
+        finish() {
+            this.onmessage({ data: {
+                type: "analysis-result", requestId: this.requests.at(-1)!.requestId,
+                prepared: output, payload: { tokens: [], diagnostics: [] },
+            } });
+        }
+    }
+    const window: any = { NEPLPlaygroundLanguageAnalysis: { buildEditorUpdatePayloadFromAnalysis: () => ({}) } };
+    const source = fs.readFileSync(new URL("../web/src/language/neplg2/neplg2-provider.ts", import.meta.url), "utf8");
+    vm.runInNewContext(stripTypeScriptTypes(source), {
+        window, Worker: SimulatedWorker,
+        setTimeout: (fn: () => void) => { timers.add(fn); return fn; },
+        clearTimeout: (fn: () => void) => timers.delete(fn),
+    });
+    const createProvider = () => new window.NEPLg2LanguageProvider({
+        vfs: workspace, compilerAssets: compiler, schedulePreparation, trackPreparation,
+    });
+    const provider = createProvider();
+    const open = (path: string, target = provider) => {
+        const request = document(path);
+        target.replaceDocument({ path, text: request.source });
+        return request;
+    };
+    return { workspace, workers, output, open, timers, provider, createProvider };
+}
+
+test("解析の予約中、実行中、完了後の Run は同じ一回の準備を共有する", async () => {
+    const { workspace, workers, output, open, timers } = preparationFixture();
+    const request = open("/first.nepl");
+    let pending = 0;
+    const run = () => preparedRun(workspace, request, () => pending++);
+    assert.equal(workers.length, 0);
+    assert.equal(preparedRun(workspace, { ...request, emitValues: ["wat"] }), null);
+    assert.equal(preparedRun(workspace, { ...request, source: "different" }), null);
+    assert.equal(workers.length, 0);
+    const first = run();
+    assert.ok(first);
+    assert.equal(timers.size, 0);
+    assert.equal(run(), first);
+    assert.equal(pending, 2);
+    workers[0].finish();
+    assert.equal(await first, output);
+    assert.equal(await run(), output);
+    assert.equal(pending, 2);
+    assert.equal(workers.length, 1);
+    assert.deepEqual(workers[0].requests.map(r => r.path), [request.entryPath]);
+});
+
+test("別文書への切り替えは実行待ちの準備だけを中断し、後続の Run に古い結果を渡さない", async () => {
+    const { workspace, workers, output, open } = preparationFixture();
+    const first = open("/first.nepl");
+    const old = preparedRun(workspace, first);
+    const second = open("/second.nepl");
+    const next = preparedRun(workspace, second);
+    assert.ok(old && next);
+    assert.ok(workers[0].terminated);
+    workers[0].finish();
+    workers[0].onerror({ message: "late event" });
+    assert.equal(await old, preparationCancelled);
+    assert.equal(preparedRun(workspace, first), null);
+    assert.equal(preparedRun(workspace, second), next);
+    workers[1].finish();
+    assert.equal(await next, output);
+    assert.equal(workers.length, 2);
+});
+
+test("Worker の受信失敗時は通常コンパイルへの切り替えが完了する", async () => {
+    const { workspace, workers, open } = preparationFixture();
+    const request = open("/example.nepl");
+    const run = preparedRun(workspace, request);
+    assert.ok(run);
+    workers[0].onmessageerror();
+    assert.equal(await run, null);
+    assert.ok(workers[0].terminated);
+    assert.equal(preparedRun(workspace, request), null);
+});
+
+test("分割したエディタの準備を共有し、閉じたエディタの Worker と結果だけを解放する", async () => {
+    const { workspace, workers, output, open, provider, createProvider, timers } = preparationFixture();
+    const right = createProvider();
+    const leftInput = open("/left.nepl");
+    const rightInput = open("/right.nepl", right);
+    const leftRun = preparedRun(workspace, leftInput);
+    const rightRun = preparedRun(workspace, rightInput);
+    assert.ok(leftRun && rightRun);
+    assert.equal(preparedRun(workspace, leftInput), leftRun);
+    workers[0].finish();
+    assert.equal(await leftRun, output);
+    right.dispose();
+    assert.equal(await rightRun, preparationCancelled);
+    assert.ok(workers[1].terminated);
+    assert.equal(preparedRun(workspace, rightInput), null);
+    assert.equal(preparedRun(workspace, leftInput), leftRun);
+    provider.dispose();
+    assert.ok(workers[0].terminated);
+    assert.equal(preparedRun(workspace, leftInput), null);
+    const queued = createProvider();
+    const request = open("/queued.nepl", queued);
+    queued.dispose();
+    assert.equal(timers.size, 0);
+    assert.equal(preparedRun(workspace, request), null);
+    assert.equal(workers.length, 2);
+});
+
+test("編集用の応答は編集中の参照と定義 ID だけで候補と診断位置を再現する", async () => {
+    const { api } = await loadCompilerFromCandidates(candidateDistDirs());
+    const session = new api.CompilerSession();
+    const path = "/src/main.nepl";
+    const source = String.raw`#entry main
+#target core
+#no_prelude
+#import "./values" as *
+// 日本語と UTF-16 の補助文字 𠮷
+fn main %fn void i32 \void:
+    let chosen %i32 select 42
+    chosen
+`;
+    const dependency = String.raw`// 参照先の行と列を照合する。
+pub fn select %fn i32 i32 \number:
+    let hidden number
+    hidden
+
+pub fn select %fn bool bool \condition: condition
+`;
+    const files = { "/src/values.nepl": dependency };
+    try {
+        const full = session.analyze_and_prepare_with_vfs(path, source, files);
+        const slim = session.analyze_editor_with_vfs(path, source, files);
+        assert.equal(full.ok, true, JSON.stringify(full.diagnostics));
+        assert.equal(slim.ok, full.ok);
+        assert.deepEqual(slim.prepared_wasm, full.prepared_wasm);
+        assert.equal(run(slim.prepared_wasm), 42);
+        assert.deepEqual(slim.diagnostics, full.diagnostics);
+        assert.deepEqual(slim.tokens, full.tokens);
+        assert.deepEqual(slim.token_classifications, full.token_classifications);
+        assert.ok(full.expressions.length > 0);
+        assert.deepEqual(slim.expressions, []);
+        assert.deepEqual(slim.token_hints, []);
+        assert.ok(full.name_resolution.references.length > slim.name_resolution.references.length);
+        assert.ok(slim.name_resolution.references.every(r => r.span.file_id === 0));
+        assert.ok(!slim.name_resolution.definitions.some(d => d.name === "hidden"));
+        const declarations = new Map(slim.name_resolution.definitions.map(d => [d.id, d]));
+        const select = full.token_resolution.find(t => t.name === "select" && t.resolved_def_id != null);
+        assert.ok(select && select.candidate_def_ids.length === 2);
+        assert.match(select.resolved_definition.span.file_path, /values\.nepl$/);
+        assert.equal(slim.token_resolution.length, full.token_resolution.length);
+        for (const [index, item] of slim.token_resolution.entries()) {
+            const { resolved_definition, candidate_definitions, ...expected } = full.token_resolution[index];
+            assert.deepEqual(item, expected);
+            assert.deepEqual(declarations.get(item.resolved_def_id) ?? null, resolved_definition);
+            assert.deepEqual(item.candidate_def_ids.map(id => declarations.get(id)), candidate_definitions);
+        }
+        const display = ({ inferred_expr_id, ...fields }) => fields;
+        assert.deepEqual(slim.token_semantics.map(display), full.token_semantics.map(display));
+        for (const input of [source.replace("select 42", "select false"), source.replace("chosen\n", "missing\n")]) {
+            const expected = session.analyze_and_prepare_with_vfs(path, input, files);
+            const rejected = session.analyze_editor_with_vfs(path, input, files);
+            assert.equal(rejected.ok, false);
+            assert.equal(rejected.prepared_wasm, undefined);
+            assert.ok(rejected.diagnostics.length > 0);
+            assert.deepEqual(rejected.diagnostics, expected.diagnostics);
+        }
+    } finally {
+        session.free();
+    }
 });

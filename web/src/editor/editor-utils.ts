@@ -51,8 +51,13 @@ class EditorUtils {
         }
 
         const prefix = new Float32Array(line.length + 1);
-        for (let i = 0; i < line.length; i++) {
-            prefix[i + 1] = prefix[i] + this.getCharWidth(line[i]);
+        // 列番号は UTF-16 で保持し、補助平面の文字は 1 字分の幅を使う。
+        for (let i = 0; i < line.length;) {
+            const length = line.codePointAt(i) > 0xffff ? 2 : 1;
+            const char = length === 2 ? line.slice(i, i + 2) : line[i];
+            prefix[i + 1] = prefix[i] + this.getCharWidth(char);
+            if (length === 2) prefix[i + 2] = prefix[i + 1];
+            i += length;
         }
 
         this.linePrefixCache.set(line, prefix);
@@ -155,7 +160,8 @@ class EditorUtils {
     getNearestColFromX(line, x) {
         const prefix = this.getLinePrefixWidths(line);
         const col = this.getColFromX(line, x);
-        const next = Math.min(prefix.length - 1, col + 1);
+        const length = line.codePointAt(col) > 0xffff ? 2 : 1;
+        const next = Math.min(prefix.length - 1, col + length);
 
         const d1 = Math.abs(prefix[col] - x);
         const d2 = Math.abs(prefix[next] - x);
@@ -201,10 +207,11 @@ class EditorUtils {
      * @param {number} index - 座標を取得する文字インデックス
      * @param {string[]} lines - エディタの全行の配列
      * @param {number[]} lineYPositions - 各行のY座標の配列
+     * @param {{row: number, col: number}} [position] - 行索引を使って求めた位置
      * @returns {{x: number, y: number}} Canvas上のXY座標
      */
-    getCursorCoords(index, lines, lineYPositions) {
-        const { row, col } = this.getPosFromIndex(index, lines);
+    getCursorCoords(index, lines, lineYPositions, position) {
+        const { row, col } = position || this.getPosFromIndex(index, lines);
         const y = lineYPositions[row];
         if (y === -1) {
             return { x: -1, y: -1 }; // Folded line
@@ -225,20 +232,24 @@ class EditorUtils {
      * @param {number} scrollY - 現在の垂直スクロール量
      * @param {boolean} [isGutterClick=false] - ガター領域でのクリックか
      * @param {number[] | null} [lineStartIndices=null] - 行の開始インデックス配列（高速化用）
+     * @param {number[] | null} [visibleRows] 表示行から本文の行への対応。全行が見える場合は null
      * @returns {number} 最も近い文字インデックス
      */
-    getCursorIndexFromCoords(x, y, lines, lineYPositions, scrollX, scrollY, isGutterClick = false, lineStartIndices = null) {
+    getCursorIndexFromCoords(x, y, lines, lineYPositions, scrollX, scrollY, isGutterClick = false, lineStartIndices = null, visibleRows) {
+        if (lines.length === 0) return 0;
+        // 行はすべて等高である。余白でも最も近い表示行を選ぶ。
         const logicalY = y + scrollY;
-        let row = -1;
-        for (let i = 0; i < lineYPositions.length; i++) {
-            const lineY = lineYPositions[i];
-            if (lineY !== -1 && logicalY >= lineY && logicalY < lineY + this.geom.lineHeight) {
+        const visible = Math.floor((logicalY - this.geom.padding) / this.geom.lineHeight);
+        const index = Math.max(0, Math.min((visibleRows?.length ?? lines.length) - 1, visible));
+        let row = visibleRows?.[index] ?? index;
+        if (visibleRows === undefined && lineYPositions.length === lines.length) {
+            // 行位置だけを指定する既存の呼び出しにも対応する。
+            for (let i = 0; i < lineYPositions.length; i++) {
+                const lineY = lineYPositions[i];
+                if (lineY === -1) continue;
                 row = i;
-                break;
+                if (logicalY < lineY + this.geom.lineHeight) break;
             }
-        }
-        if (row === -1) {
-            row = lines.length - 1; // Default to last line if out of bounds
         }
 
         const indexFromRowCol = (r, c) => {

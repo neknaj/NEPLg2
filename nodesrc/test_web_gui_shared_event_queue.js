@@ -15,8 +15,49 @@ async function loadSharedEventQueueModule() {
     return import(pathToFileURL(modulePath).href);
 }
 
+function checkNotificationDuringEmptyRead(queue, writeIndex, input, wait, expected) {
+    const created = queue.createGuiWebSharedEventBuffer();
+    assert.equal(created.kind, "ok");
+    const buffer = created.value;
+    const load = Atomics.load;
+    const park = Atomics.wait;
+    let written = false;
+    let wouldBlock = false;
+    try {
+        Atomics.load = (array, index) => {
+            const value = load(array, index);
+            if (!written && array.buffer === buffer && index === writeIndex) {
+                written = true;
+                assert.equal(queue.writeGuiWebSharedInputEvent(buffer, input).kind, "ok");
+            }
+            return value;
+        };
+        Atomics.wait = (array, index, value) => {
+            wouldBlock = load(array, index) === value;
+            return wouldBlock ? "timed-out" : "not-equal";
+        };
+        assert.deepEqual(wait(buffer, 60000), expected);
+        assert.ok(written);
+        assert.equal(wouldBlock, false, "a queued input must not wait for a second notification");
+    } finally {
+        Atomics.load = load;
+        Atomics.wait = park;
+    }
+}
+
 async function runWebGuiSharedEventQueueRegression() {
     const sharedQueue = await loadSharedEventQueueModule();
+    const close = { kind: "window", windowId: 4, windowKind: "close-requested" };
+    checkNotificationDuringEmptyRead(
+        sharedQueue, sharedQueue.GUI_WEB_EVENT_QUEUE_WRITE_INDEX,
+        { ...close, size: { width: 8, height: 2 } }, sharedQueue.waitGuiWebSharedInputEvent,
+        { kind: "event", event: { ...close, width: 8, height: 2 } },
+    );
+    checkNotificationDuringEmptyRead(
+        sharedQueue, sharedQueue.GUI_WEB_ACTION_QUEUE_WRITE_INDEX,
+        { kind: "action", windowId: 4, actionId: 8, point: { x: 0, y: 0 } },
+        sharedQueue.waitGuiWebSharedActionId, 8,
+    );
     const created = sharedQueue.createGuiWebSharedEventBuffer();
     assert.equal(created.kind, "ok");
     const reset = sharedQueue.resetGuiWebSharedEventBuffer(created.value);
@@ -499,8 +540,9 @@ async function runWebGuiSharedEventQueueRegression() {
     assert.match(shellSource, /guiSab/);
     assert.match(shellSource, /guiRuntimeInputWindowIds/);
     assert.match(shellSource, /has\(event\.windowId\)/);
-    assert.match(shellSource, /add\(event\.frame\.windowId\)/);
-    assert.match(shellSource, /stopActiveGuiProcessFromWindowClose/);
+    assert.match(shellSource, /guiRuntimeInputWindowIds\.present\(event\.frame\.windowId, windowId =>\s*presentGuiWebRuntimeFrame\(\{ \.\.\.event\.frame, windowId \}\)/);
+    assert.match(shellSource, /guiRuntimeInputWindowIds\.guestId\(event\.windowId\)/);
+    assert.doesNotMatch(shellSource, /stopActiveGuiProcessFromWindowClose/);
     assert.match(shellSource, /closeGuiRuntimeWindows/);
     assert.match(shellSource, /closeGuiWebRuntimeHostFrameWindow/);
     assert.match(shellSource, /interrupt\(options: InterruptOptions = \{\}\)/);
@@ -533,30 +575,39 @@ async function runWebGuiSharedEventQueueRegression() {
     assert.match(webInputSource, /pub fn gui_web_wait_action %impure fn i32 Option ActionId/);
     assert.match(webInputSource, /pub fn gui_web_wait_action_result %impure fn i32 Result Option ActionId GuiError/);
     assert.match(webFacadeSource, /#import "\.\/web\/input" as @merge/);
-    assert.match(counterSource, /gui_web_wait_action_result/);
-    assert.match(lifeSource, /gui_web_wait_event_result/);
+    assert.match(webInputSource, /WindowEventKind::CloseRequested: true/);
+    assert.match(webInputSource, /pub fn next_window_event %impure fn WindowId Result Option GuiWebEvent GuiError/);
+    assert.match(webInputSource, /pub fn next_window_event %impure fn i32 Result Option GuiWebEvent GuiError/);
+    for (const source of [
+        counterSource, lifeSource, mandelbrotSource, calculatorSource,
+        scientificCalculatorSource, paintSource, breakoutSource,
+    ]) {
+        assert.match(source, /gui_web_stdout_frame_begin main_window /);
+        assert.match(source, /match next_window_event main_window:[\s\S]*Option::None:\s+set running false/);
+    }
+    for (const file of ["gui_vertical_text.nepl", "gui_video_memory_rows.nepl"]) {
+        const source = readRepoFile("examples", file);
+        assert.match(source, /wait_for_close (?:main_window|window)/);
+        assert.doesNotMatch(source, /stdio_read_line/);
+    }
+    assert.match(counterSource, /gui_web_event_action &web_event/);
     assert.match(lifeSource, /life_next_action/);
     assert.match(lifeSource, /life_animate_action/);
     assert.match(lifeSource, /life_resolution_down_action/);
     assert.match(lifeSource, /life_resolution_up_action/);
     assert.match(lifeSource, /gui_web_stdout_button/);
-    assert.match(mandelbrotSource, /gui_web_wait_event_result/);
     assert.match(mandelbrotSource, /mandelbrot_preview_action/);
     assert.match(mandelbrotSource, /mandelbrot_hd_action/);
     assert.match(mandelbrotSource, /mandelbrot_detail_action/);
     assert.match(mandelbrotSource, /gui_web_stdout_button/);
-    assert.match(calculatorSource, /gui_web_wait_event_result/);
     assert.match(calculatorSource, /calculator_update_action/);
     assert.match(calculatorSource, /calculator_action_eq/);
-    assert.match(scientificCalculatorSource, /gui_web_wait_event_result/);
     assert.match(scientificCalculatorSource, /sci_action_square/);
     assert.match(scientificCalculatorSource, /sci_integer_sqrt/);
-    assert.match(paintSource, /gui_web_wait_event_result/);
     assert.match(paintSource, /gui_web_event_pointer/);
     assert.match(paintSource, /pointer_event_kind/);
     assert.match(paintSource, /pointer_event_button/);
     assert.match(paintSource, /PointerButton::Primary/);
-    assert.match(breakoutSource, /gui_web_wait_event_result/);
     assert.match(breakoutSource, /breakout_tick/);
     assert.match(breakoutSource, /gui_web_event_timer/);
     assert.match(breakoutSource, /gui_web_stdout_animation_timer/);
@@ -577,6 +628,7 @@ async function runWebGuiSharedEventQueueRegression() {
     return {
         ok: true,
         checks: [
+            "a notification during the empty check wakes both event and action consumers",
             "Web GUI shared event queue transfers typed action events through SharedArrayBuffer",
             "Web GUI shared event queue exposes full action records with window and pointer fields",
             "Web GUI shared event queue exposes pointer records without consuming the legacy action projection",
@@ -592,7 +644,7 @@ async function runWebGuiSharedEventQueueRegression() {
             "NEPL web GUI input wrapper returns Result Option ActionId instead of public raw sentinels",
             "NEPL web GUI input wrapper exposes Result Option GuiWebEvent for full event polling",
             "Web shell filters GUI action input to windows presented by the active run",
-            "Counter example drives update/render from NEPL-side gui_web_wait_action_result",
+            "single-window examples consume typed input until their target window receives a close request",
             "Life and Mandelbrot examples drive interactive redraws from full NEPL-side GuiWebEvent polling",
             "Calculator, scientific calculator, paint, and breakout examples run as NEPL GUI apps without TS simulation",
         ],

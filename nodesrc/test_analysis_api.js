@@ -37,7 +37,8 @@ function sourceRange(source, needle, occurrence = 0) {
         }
         cursor = index + needle.length;
     }
-    return { start: index, end: index + needle.length };
+    const start = Buffer.byteLength(source.slice(0, index), 'utf8');
+    return { start, end: start + Buffer.byteLength(needle, 'utf8') };
 }
 
 function tokenIndexForText(result, source, needle, occurrence = 0) {
@@ -505,6 +506,40 @@ fn main %fn void unit \\void:
         if (!memberClass || memberClass.category !== 'constant') {
             fail(`${id}: path member classification missing after loader error`);
         }
+        results.push({ id, ok: true });
+    }
+
+    {
+        const id = 'editor_positions_use_utf8_bytes_and_unicode_scalar_columns';
+        const prefix = '    select_number "' + 'あ🦀'.repeat(31) + '" ';
+        const imported = [
+            '#no_prelude',
+            'fn select_number %fn str fn i32 i32 \\_\\n: n',
+            'pub fn number %fn unit i32 \\_:',
+            prefix + '41',
+            '',
+        ].join('\r\n');
+        const expected = sourceRange(imported, '41');
+        const column = Array.from(prefix).length;
+        function checkSpan(span) {
+            if (span?.start !== expected.start || span?.end !== expected.end ||
+                span?.start_line !== 3 || span?.end_line !== 3 ||
+                span?.start_col !== column || span?.end_col !== column + 2) {
+                fail(id + ' ' + JSON.stringify(span));
+            }
+        }
+        for (const result of [api.analyze_lex(imported), api.analyze_parse(imported), api.analyze_semantics(imported)]) {
+            if (!result.ok) fail(id + ' ' + JSON.stringify(result.diagnostics));
+            const index = tokenIndexForText(result, imported, '41');
+            checkSpan(result.tokens[index].span);
+            if (result.stage === 'semantics') checkSpan(tokenSemanticForIndex(result, index)?.expr_span);
+        }
+        const path = '/workspace/number.nepl';
+        const source = '#no_prelude\n#import "./number" as lib\nfn main %fn void i32 \\void: lib::number unit\n';
+        const result = api.analyze_semantics_with_vfs('/workspace/main.nepl', source, { [path]: imported });
+        if (!result.ok) fail(id + ' ' + JSON.stringify(result.diagnostics));
+        const literal = result.expressions.find(expr => expr.kind === 'LiteralI32' && expr.span?.file_path === path);
+        checkSpan(literal?.span);
         results.push({ id, ok: true });
     }
 

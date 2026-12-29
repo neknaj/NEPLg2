@@ -16,17 +16,21 @@
 #target std
 
 #import "alloc/gui/app" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web" as *
+#import "platforms/gui/web/input" as *
+#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
-#import "std/stdio" as *
+#import "std/stdio/print" as *
+
+fn main_window %fn void i32 \void:
+    11
 
 struct ScientificCalculatorModel:
     value %i32
@@ -410,7 +414,7 @@ fn sci_present_display %impure fn ScientificCalculatorModel Result unit GuiError
             Result::Err error
 
 fn sci_present_frame %impure fn ScientificCalculatorModel Result unit GuiError \model:
-    match gui_web_stdout_frame_begin 11 364 354 "NEPLg2 Scientific Calculator":
+    match gui_web_stdout_frame_begin main_window 364 354 "NEPLg2 Scientific Calculator":
         Result::Ok _:
             let background %GuiRect gui_rect_new 0 0 364 354
             match gui_web_stdout_fill_rect background sci_color_background:
@@ -476,7 +480,7 @@ fn sci_event_loop %impure fn ScientificCalculatorModel unit \initial_model:
     let mut running %bool true
     while running:
         do:
-            match gui_web_wait_event_result 60000:
+            match next_window_event main_window:
                 Result::Ok event_result:
                     match event_result:
                         Option::Some web_event:
@@ -488,7 +492,7 @@ fn sci_event_loop %impure fn ScientificCalculatorModel unit \initial_model:
                                     println "scientific gui protocol error";
                                     set running false
                         Option::None:
-                            unit
+                            set running false
                 Result::Err _:
                     println "scientific gui input unsupported";
                     set running false

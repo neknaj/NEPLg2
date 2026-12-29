@@ -1,10 +1,13 @@
 import type { CoreEditorRuntimeState, CoreEditorSnapshot, CoreHistoryEntry } from './types.js';
 
-function clampIndex(text: string, index: number): number {
+// 字句の範囲とカーソルは UTF-16 の添字で保持する。補助平面の文字の
+// 途中を指す列を指定された場合は、その文字の先頭にそろえる。
+export function clampIndex(text: string, index: number): number {
     if (!Number.isFinite(index)) {
         return 0;
     }
-    return Math.max(0, Math.min(text.length, Math.trunc(index)));
+    const position = Math.max(0, Math.min(text.length, Math.trunc(index)));
+    return (text.codePointAt(position - 1) ?? 0) > 0xffff ? position - 1 : position;
 }
 
 function normalizeSelection(text: string, start: number, end: number): { start: number; end: number } {

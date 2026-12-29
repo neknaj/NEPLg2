@@ -8,7 +8,7 @@ import { installGuiWebRuntimeBridge, registerGuiWebRuntimePresenter } from '../g
 import { GuiFloatingWindowManager } from '../gui-preview/window-manager.js';
 import { FileExplorer } from '../library/explorer.js';
 import { TabManager } from '../library/tabs.js';
-import { PlaygroundTerminal } from '../terminal/terminal.js';
+import { PlaygroundTerminal, type CommandOrigin } from '../terminal/terminal.js';
 import {
     clampSplitRatio,
     closeLeaf,
@@ -24,6 +24,7 @@ import {
     normalizeTree,
     PanelKind,
     splitLeaf,
+    syncPanelSelection,
     WorkspaceNode,
     WorkspaceSnapshot,
 } from './panel-layout.js';
@@ -245,6 +246,8 @@ export class PlaygroundPanelManager {
             }
             if (runtime.panelKind === 'terminal') {
                 runtime.terminal.dispose();
+            } else if (runtime.panelKind === 'editor') {
+                runtime.editor.dispose();
             }
             this.leafRuntimeMap.delete(leafId);
         }
@@ -706,7 +709,7 @@ export class PlaygroundPanelManager {
     }
 
     setFocusedLeaf(leafId: string) {
-        if (!findNode(this.snapshot.root, leafId)) {
+        if (findNode(this.snapshot.root, leafId)?.node.kind !== 'leaf') {
             return;
         }
         this.snapshot.focusedLeafId = leafId;
@@ -726,6 +729,7 @@ export class PlaygroundPanelManager {
     }
 
     syncFocusedClasses() {
+        syncPanelSelection(this.snapshot);
         for (const [leafId, runtime] of this.leafRuntimeMap.entries()) {
             runtime.rootEl.classList.toggle('focused', this.snapshot.focusedLeafId === leafId);
         }
@@ -803,7 +807,7 @@ export class PlaygroundPanelManager {
     }
 
     focusDefaultEditor() {
-        const runtime = this.getFocusedEditorRuntime() || this.getFirstEditorRuntime();
+        const runtime = this.getFocusedEditorRuntime();
         if (runtime) {
             this.setFocusedLeaf(runtime.leafId);
             runtime.editor.focus();
@@ -811,9 +815,10 @@ export class PlaygroundPanelManager {
     }
 
     getFocusedEditorRuntime(): EditorRuntime | null {
-        const focused = this.snapshot.focusedLeafId ? this.leafRuntimeMap.get(this.snapshot.focusedLeafId) : null;
-        if (focused && focused.panelKind === 'editor') {
-            return focused;
+        const leafId = this.snapshot.selectedEditorId;
+        const selected = leafId ? this.leafRuntimeMap.get(leafId) : null;
+        if (selected?.panelKind === 'editor') {
+            return selected;
         }
         return this.getFirstEditorRuntime();
     }
@@ -828,9 +833,10 @@ export class PlaygroundPanelManager {
     }
 
     getFocusedTerminalRuntime(): TerminalRuntime | null {
-        const focused = this.snapshot.focusedLeafId ? this.leafRuntimeMap.get(this.snapshot.focusedLeafId) : null;
-        if (focused && focused.panelKind === 'terminal') {
-            return focused;
+        const leafId = this.snapshot.selectedTerminalId;
+        const selected = leafId ? this.leafRuntimeMap.get(leafId) : null;
+        if (selected?.panelKind === 'terminal') {
+            return selected;
         }
         for (const runtime of this.leafRuntimeMap.values()) {
             if (runtime.panelKind === 'terminal') {
@@ -841,9 +847,9 @@ export class PlaygroundPanelManager {
     }
 
     stopActiveProcess(): boolean {
-        const focused = this.snapshot.focusedLeafId ? this.leafRuntimeMap.get(this.snapshot.focusedLeafId) : null;
-        if (focused && focused.panelKind === 'terminal' && focused.terminal.shell.isRunning) {
-            focused.terminal.shell.interrupt();
+        const selected = this.getFocusedTerminalRuntime();
+        if (selected?.terminal.shell.isRunning) {
+            selected.terminal.shell.interrupt();
             return true;
         }
         for (const runtime of this.leafRuntimeMap.values()) {
@@ -856,7 +862,7 @@ export class PlaygroundPanelManager {
     }
 
     ensureEditorLeaf(): string {
-        const existing = this.getFirstEditorRuntime();
+        const existing = this.getFocusedEditorRuntime();
         if (existing) {
             return existing.leafId;
         }
@@ -873,7 +879,7 @@ export class PlaygroundPanelManager {
         if (existing) {
             return existing.leafId;
         }
-        const editor = this.getFocusedEditorRuntime() || this.getFirstEditorRuntime();
+        const editor = this.getFocusedEditorRuntime();
         const targetId = editor ? editor.leafId : this.ensureEditorLeaf();
         const newLeaf = createLeaf('terminal');
         this.snapshot.root = splitLeaf(this.snapshot.root, targetId, 'v', newLeaf, 'after');
@@ -968,8 +974,10 @@ export class PlaygroundPanelManager {
             return;
         }
         this.snapshot.root = closeLeaf(this.snapshot.root, leafId);
-        const nextLeaf = collectLeaves(this.snapshot.root)[0];
-        this.snapshot.focusedLeafId = nextLeaf ? nextLeaf.id : null;
+        if (this.snapshot.focusedLeafId === leafId) {
+            const kind = location.node.panelKind;
+            this.snapshot.focusedLeafId = collectLeaves(this.snapshot.root).find(leaf => leaf.panelKind === kind)?.id ?? null;
+        }
         this.redraw();
     }
 
@@ -1308,14 +1316,14 @@ export class PlaygroundPanelManager {
         }
     }
 
-    executeInFocusedTerminal(command: string) {
+    executeInFocusedTerminal(command: string, origin?: CommandOrigin) {
         const terminalLeafId = this.ensureTerminalLeaf();
         const runtime = this.leafRuntimeMap.get(terminalLeafId);
         if (!runtime || runtime.panelKind !== 'terminal') {
             return;
         }
         this.setFocusedLeaf(terminalLeafId);
-        runtime.terminal.executeCommand(command);
+        runtime.terminal.executeCommand(command, origin);
         runtime.terminal.focus();
         this.terminalStatusSpan.textContent = `wasi-target:${this.getCompilerMode()}`;
     }

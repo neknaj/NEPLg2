@@ -27,6 +27,32 @@ async function runWorkspaceRegression() {
     snapshot.root = layout.splitLeaf(snapshot.root, editor.id, 'h', secondEditor, 'after');
     assert.equal(layout.countLeavesByKind(snapshot.root, 'editor'), 2);
 
+    const right = layout.createLeaf('terminal');
+    snapshot.root = layout.splitLeaf(snapshot.root, terminal.id, 'h', right, 'after');
+    for (const id of [secondEditor.id, right.id, explorer.id]) {
+        snapshot.focusedLeafId = id;
+        layout.syncPanelSelection(snapshot);
+    }
+    const restored = layout.normalizeWorkspaceSnapshot(layout.cloneWorkspaceSnapshot(snapshot));
+    assert.equal(restored.focusedLeafId, explorer.id);
+    assert.equal(restored.selectedEditorId, secondEditor.id);
+    assert.equal(restored.selectedTerminalId, right.id);
+    restored.root = layout.closeLeaf(restored.root, right.id);
+    layout.syncPanelSelection(restored);
+    assert.equal(restored.selectedEditorId, secondEditor.id);
+    assert.equal(restored.selectedTerminalId, terminal.id);
+    restored.root = layout.closeLeaf(restored.root, secondEditor.id);
+    layout.syncPanelSelection(restored);
+    assert.equal(restored.selectedEditorId, editor.id);
+    const mismatched = layout.normalizeWorkspaceSnapshot({
+        root: restored.root, focusedLeafId: restored.root.id,
+        selectedEditorId: terminal.id, selectedTerminalId: editor.id,
+    });
+    assert.equal(mismatched.focusedLeafId, editor.id);
+    assert.equal(mismatched.selectedEditorId, editor.id);
+    assert.equal(mismatched.selectedTerminalId, terminal.id);
+    snapshot.root = layout.closeLeaf(snapshot.root, right.id);
+
     const moved = layout.moveLeaf(snapshot.root, secondEditor.id, terminal.id, 'bottom');
     assert.equal(layout.countLeavesByKind(moved, 'editor'), 2);
     assert.equal(layout.countLeavesByKind(moved, 'gui-preview'), 0);
@@ -82,6 +108,7 @@ async function runWorkspaceRegression() {
         checks: [
             'default workspace contains explorer, editor, and terminal leaves',
             'editor leaves can be split and moved in the tree',
+            'editor and terminal selection survive focus changes, restoration and closing a different panel',
             'closing a leaf normalizes the split tree',
             'workspace snapshots can be cloned without losing panel kinds',
             'leaf zoom state survives normalize and clone operations',

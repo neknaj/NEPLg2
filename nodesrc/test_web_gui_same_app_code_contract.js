@@ -110,10 +110,23 @@ assert.match(
     /#import\s+"\.\/web\/surface"\s+as\s+@merge[\s\S]*#import\s+"\.\/web\/stdout_protocol"\s+as\s+@merge/,
     "web facade must expose the formal surface contract before the legacy stdout transport",
 );
+const exportedParts = new Set(
+    Array.from(webFacade.matchAll(/^pub\s+#import\s+"\.\/web\/([^"]+)"\s+as\s+@merge\b/gm), match => match[1]),
+);
+for (const part of [
+    "surface", "timer", "clock", "stdout_protocol", "input", "compositor_host_executor", "font_resource_provider",
+]) {
+    assert.ok(exportedParts.has(part), `platforms/gui/web must keep its public ${part} API`);
+}
 assert.match(
     webSurface,
-    /#import\s+"std\/gui"\s+as\s+\*/,
+    /^#import\s+"std\/gui\/surface"\s+as\s+\*/m,
     "web surface must build on the std/gui surface contract",
+);
+assert.match(
+    webSurface,
+    /^#import\s+"std\/gui\/window"\s+as\s+\*/m,
+    "web surface must share the standard window, frame and surface IDs",
 );
 assert.doesNotMatch(
     webSurface,

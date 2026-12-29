@@ -19,10 +19,34 @@ type Compilation = {
     attachSource: boolean;
 };
 
-type Job = { input: Analysis; result: Promise<PreparedRun | null> };
+export const preparationCancelled = Symbol('preparation cancelled');
 
-// 編集中の検査結果を Wasm のビルドと実行で共有する。ファイルシステムごとに最後の要求を保持する。
-const jobs = new WeakMap<object, Job>();
+type Job = {
+    input: Analysis;
+    result: Promise<PreparedRun | typeof preparationCancelled | null>;
+    pending: boolean;
+};
+type Scheduled = { path: string; text: string; start: () => void };
+type Workspace = { scheduled: Set<Scheduled>; jobs: Set<Job> };
+const workspaces = new WeakMap<object, Workspace>();
+
+// 開いているエディタごとに、直近の予約または解析結果だけを保持する。
+function preparations(workspace: object): Workspace {
+    let entry = workspaces.get(workspace);
+    if (!entry) {
+        entry = { scheduled: new Set(), jobs: new Set() };
+        workspaces.set(workspace, entry);
+    }
+    return entry;
+}
+
+/** Run が編集後の待ち時間内に届いた場合も、同じ解析を一度だけ開始する。 */
+export function schedulePreparation(workspace: object, path: string, text: string, start: () => void) {
+    const { scheduled } = preparations(workspace);
+    const task = { path, text, start };
+    scheduled.add(task);
+    return () => scheduled.delete(task);
+}
 
 export function trackPreparation(
     workspace: object,
@@ -30,18 +54,27 @@ export function trackPreparation(
     analysis: Promise<{ prepared?: PreparedRun }>,
 ) {
     if (!input.path || !input.vfsSnapshot) return;
-    const result = analysis.then(message => message.prepared ?? null, () => null);
+    const { jobs } = preparations(workspace);
     // Worker に送信した時点の入力を保持する。呼び出し側が同じオブジェクトを編集しても追従しない。
-    jobs.set(workspace, {
+    const job: Job = {
         input: { ...input, compiler: { ...input.compiler }, vfsSnapshot: { ...input.vfsSnapshot } },
-        result,
-    });
+        pending: true,
+        result: analysis.then(message => {
+            job.pending = false;
+            return message.prepared ?? null;
+        }, error => {
+            job.pending = false;
+            jobs.delete(job);
+            // 文書を切り替えた後に、古い入力で通常のコンパイルを開始しない。
+            return error?.name === 'AbortError' ? preparationCancelled : null;
+        }),
+    };
+    jobs.add(job);
+    return () => jobs.delete(job);
 }
 
 function matches(input: Analysis, request: Compilation) {
-    if (request.compilerMode !== 'rust' || request.attachSource
-        || request.emitValues.length !== 1 || request.emitValues[0] !== 'wasm'
-        || input.path !== request.entryPath || input.text !== request.source
+    if (input.path !== request.entryPath || input.text !== request.source
         || input.compiler.moduleUrl !== request.compiler.moduleUrl
         || input.compiler.wasmUrl !== request.compiler.wasmUrl) return false;
 
@@ -53,8 +86,27 @@ function matches(input: Analysis, request: Compilation) {
         && paths.every(path => Object.hasOwn(after, path) && before[path] === after[path]);
 }
 
-export function preparedRun(workspace: object, request: Compilation): Promise<PreparedRun | null> | null {
-    const job = jobs.get(workspace);
-    if (!job || !matches(job.input, request)) return null;
+export function preparedRun(workspace: object, request: Compilation, onPending?: () => void): Job['result'] | null {
+    if (request.compilerMode !== 'rust' || request.attachSource
+        || request.emitValues.length !== 1 || request.emitValues[0] !== 'wasm') return null;
+    const entry = workspaces.get(workspace);
+    if (!entry) return null;
+    const matchingJob = () => {
+        for (const job of entry.jobs) {
+            if (matches(job.input, request)) return job;
+        }
+        return null;
+    };
+    let job = matchingJob();
+    if (!job) {
+        for (const task of entry.scheduled) {
+            if (task.path !== request.entryPath || task.text !== request.source) continue;
+            task.start();
+            job = matchingJob();
+            break;
+        }
+    }
+    if (!job) return null;
+    if (job.pending) onPending?.();
     return job.result;
 }

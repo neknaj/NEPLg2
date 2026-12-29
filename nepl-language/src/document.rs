@@ -9,6 +9,7 @@ use nepl_core::diagnostic::{Diagnostic, Severity};
 use nepl_core::diagnostic_codes::LoaderDiagnosticCode;
 use nepl_core::lexer::lex;
 use nepl_core::loader::{LoadResult, Loader, LoaderError};
+use nepl_core::source_map::{ColumnUnit, SourcePositions};
 use nepl_core::span::{FileId, Span};
 use nepl_core::CoreError;
 
@@ -45,8 +46,10 @@ impl CheckedDocument {
             Err(LoaderError::Core(error)) => (None, core_diagnostics(error)),
             Err(LoaderError::Io(message)) => (None, source_failure(message)),
         };
+        let positions = SourcePositions::new(&source, ColumnUnit::Utf16)
+            .with_source_map(loader.source_map());
         Self {
-            diagnostics: diagnostics_to_editor(&source, Some(loader.source_map()), &diagnostics),
+            diagnostics: diagnostics_to_editor(&positions, &diagnostics),
             source,
             loaded: Cell::new(loaded),
             semantics: OnceCell::new(),
@@ -70,8 +73,9 @@ impl CheckedDocument {
             } else {
                 // 読み込みが途中で止まった版でも、その版の字句情報を提供する。
                 let tokens = lex(FileId(0), &self.source).tokens;
-                let infos = tokens_to_editor(&self.source, None, &tokens);
-                analyze_semantics_from_parts(&self.source, None, tokens, infos, None, Vec::new())
+                let positions = SourcePositions::new(&self.source, ColumnUnit::Utf16);
+                let infos = tokens_to_editor(&positions, &tokens);
+                analyze_semantics_from_parts(&positions, tokens, infos, None, Vec::new())
             };
             analysis.diagnostics.clone_from(&self.diagnostics);
             analysis.ok = !self

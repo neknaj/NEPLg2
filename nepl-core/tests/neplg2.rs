@@ -463,6 +463,40 @@ fn main %fn void i32 \void:
 }
 
 #[test]
+fn web_gui_loads_host_contracts_without_the_full_gui_or_glyph_renderer() {
+    let loaded = load_inline_with_stdlib(
+        r#"#entry main
+#target std
+#import "platforms/gui/web" as *
+
+fn main %fn void i32 \void:
+    0
+"#,
+    );
+    let paths = loaded
+        .source_map
+        .iter_paths()
+        .map(|(_, path)| path.as_str().replace('\\', "/"))
+        .collect::<Vec<_>>();
+    for required in [
+        "std/gui/window.nepl",
+        "std/gui/surface.nepl",
+        "std/gui/timer.nepl",
+        "alloc/gui/font/resource.nepl",
+    ] {
+        assert!(paths.iter().any(|p| p.ends_with(required)), "missing {required}");
+    }
+    for unwanted in [
+        "std/gui.nepl",
+        "alloc/gui.nepl",
+        "alloc/gui/font.nepl",
+        "alloc/gui/font/sfnt/glyf.nepl",
+    ] {
+        assert!(!paths.iter().any(|p| p.ends_with(unwanted)), "loaded {unwanted}");
+    }
+}
+
+#[test]
 fn core_values_and_layout_do_not_load_the_allocator_without_prelude() {
     for (module, body, expected) in [
         ("core/field", "get Pair 3 8 \"second\"", 8),

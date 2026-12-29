@@ -54,6 +54,9 @@ function analyzeSemantics(compilerModule: any, request: AnalysisRequest): any {
     if (request.vfsSnapshot && request.path && typeof compilerModule.analyze_semantics_with_vfs === 'function') {
         if (typeof compilerModule.CompilerSession?.prototype?.analyze_and_prepare_with_vfs === 'function') {
             session ??= new compilerModule.CompilerSession();
+            if (typeof session.analyze_editor_with_vfs === 'function') {
+                return session.analyze_editor_with_vfs(request.path, request.text, request.vfsSnapshot);
+            }
             return session.analyze_and_prepare_with_vfs(request.path, request.text, request.vfsSnapshot);
         }
         return compilerModule.analyze_semantics_with_vfs(request.path, request.text, request.vfsSnapshot);

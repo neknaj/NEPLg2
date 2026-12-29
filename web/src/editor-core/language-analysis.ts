@@ -1,3 +1,6 @@
+import { byTokenIndex, indexExpressions, indexReferences, indexTokens, walkAnalysisNodes } from './analysis-indices.js';
+import { containsRawBlock, highlightDirective, highlightLines, normalizeTokenType } from './nepl-highlight.js';
+
 export type AnalysisSpan = {
     file_id?: number;
     file_path?: string;
@@ -288,6 +291,7 @@ export type Occurrence = {
 type OffsetMaps = {
     lineStarts: number[];
     byteOffsets: number[];
+    supplementaryColumns: Map<number, number[]>;
 };
 
 type PreparedLanguageAnalysis = {
@@ -296,7 +300,11 @@ type PreparedLanguageAnalysis = {
     activePath: string | null;
     offsets: OffsetMaps;
     definitionById: Map<number, AnalysisDefinition>;
-    tokenClassificationByIndex: Map<number, AnalysisTokenClassification>;
+    resolutionByIndex: Map<number, AnalysisTokenResolution>;
+    semanticByIndex?: Map<number, AnalysisTokenSemantic>;
+    tokenAt?: ReturnType<typeof indexTokens>;
+    occurrences?: ReturnType<typeof indexReferences>;
+    expressionAt?: ReturnType<typeof indexExpressions>;
 };
 
 type MappedAnalysisSpan = {
@@ -367,6 +375,7 @@ function diagnosticPrimarySpan(diagnostic?: AnalysisDiagnostic | null): Analysis
 
 function buildOffsetMaps(text: string): OffsetMaps {
     const lineStarts = [0];
+    const supplementaryColumns = new Map<number, number[]>();
     const byteOffsets = new Array<number>(text.length + 1);
     byteOffsets[0] = 0;
 
@@ -375,27 +384,31 @@ function buildOffsetMaps(text: string): OffsetMaps {
     while (index < text.length) {
         const codePoint = text.codePointAt(index) ?? 0;
         const charLength = codePoint > 0xffff ? 2 : 1;
+        if (charLength === 2) {
+            // 低位サロゲートは UTF-8 の文字境界に対応しない。文字の開始側に寄せて、
+            // 文字の終端を探したときには必ず 2 符号単位の後を返す。
+            byteOffsets[index + 1] = bytes;
+            const line = lineStarts.length - 1;
+            let columns = supplementaryColumns.get(line);
+            if (!columns) {
+                columns = [];
+                supplementaryColumns.set(line, columns);
+            }
+            columns.push(index - lineStarts[line] - columns.length);
+        }
         if (codePoint <= 0x7f) bytes += 1;
         else if (codePoint <= 0x7ff) bytes += 2;
         else if (codePoint <= 0xffff) bytes += 3;
         else bytes += 4;
 
         const nextIndex = index + charLength;
-        for (let cursor = index + 1; cursor <= nextIndex && cursor <= text.length; cursor += 1) {
-            byteOffsets[cursor] = bytes;
-        }
+        byteOffsets[nextIndex] = bytes;
         if (codePoint === 10) {
             lineStarts.push(nextIndex);
         }
         index = nextIndex;
     }
-    for (let cursor = 0; cursor <= text.length; cursor += 1) {
-        if (!Number.isFinite(byteOffsets[cursor])) {
-            byteOffsets[cursor] = bytes;
-        }
-    }
-
-    return { lineStarts, byteOffsets };
+    return { lineStarts, byteOffsets, supplementaryColumns };
 }
 
 function diffTexts(previousText: string, nextText: string): TextDiff | null {
@@ -469,35 +482,35 @@ function lineColToIndex(text: string, offsets: OffsetMaps, line?: number, col?: 
 
     const start = offsets.lineStarts[lineIndex];
     const lineEnd = lineIndex + 1 < offsets.lineStarts.length ? offsets.lineStarts[lineIndex + 1] - 1 : text.length;
-    let index = start;
-    let remaining = colIndex;
-    while (index < lineEnd && remaining > 0) {
-        const codePoint = text.codePointAt(index) ?? 0;
-        index += codePoint > 0xffff ? 2 : 1;
-        remaining -= 1;
-    }
-    return Math.max(0, Math.min(text.length, index));
+    // Rust 版の列は Unicode スカラー値の個数である。補助平面の文字だけが
+    // UTF-16 の 2 符号単位を占めるため、同じ行を字句のたびに読み直す必要はない。
+    const columns = offsets.supplementaryColumns.get(lineIndex);
+    const extra = columns ? lowerBound(columns, colIndex) : 0;
+    return Math.min(lineEnd, start + colIndex + extra);
 }
 
-function byteOffsetToIndex(offsets: OffsetMaps, byteOffset?: number): number {
-    const value = Number(byteOffset ?? 0);
-    if (!Number.isFinite(value) || value <= 0) {
-        return 0;
-    }
+function lowerBound(values: number[], value: number): number {
     let low = 0;
-    let high = offsets.byteOffsets.length - 1;
+    let high = values.length;
     while (low < high) {
         const mid = Math.floor((low + high) / 2);
-        if (offsets.byteOffsets[mid] < value) {
+        if (values[mid] < value) {
             low = mid + 1;
         } else {
             high = mid;
         }
     }
-    if (offsets.byteOffsets[low] === value) {
-        return low;
-    }
-    return Math.max(0, low - 1);
+    return low;
+}
+
+function byteOffsetToIndex(offsets: OffsetMaps, byteOffset?: number): number {
+    const value = Number(byteOffset ?? 0);
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    const bytes = offsets.byteOffsets;
+    const index = lowerBound(bytes, value);
+    if (bytes[index] === value) return index;
+    const previous = index - 1;
+    return bytes[previous] === bytes[previous - 1] ? previous - 1 : previous;
 }
 
 function unwrapSpan(source?: { span?: AnalysisSpan } | AnalysisSpan | null): AnalysisSpan | null {
@@ -563,212 +576,6 @@ function normalizeSeverity(severity?: string): 'error' | 'warning' {
     return String(severity ?? 'error').toLowerCase().includes('warn') ? 'warning' : 'error';
 }
 
-const OPERATOR_TOKEN_KINDS = new Set([
-    'Ampersand',
-    'Arrow',
-    'Backslash',
-    'Equals',
-    'Minus',
-    'PathSep',
-    'Percent',
-    'Pipe',
-    'Plus',
-    'Slash',
-    'Star',
-]);
-
-const PUNCTUATION_TOKEN_KINDS = new Set([
-    'Colon',
-    'Comma',
-    'Dot',
-    'LAngle',
-    'LBrace',
-    'LBracket',
-    'LParen',
-    'RAngle',
-    'RBrace',
-    'RBracket',
-    'RParen',
-    'Semicolon',
-    'UnitLiteral',
-]);
-
-const IDENT_KEYWORDS = new Set([
-    'as',
-    'cond',
-    'do',
-    'else',
-    'fn',
-    'for',
-    'if',
-    'impl',
-    'impure',
-    'let',
-    'match',
-    'mut',
-    'pub',
-    'set',
-    'struct',
-    'then',
-    'trait',
-    'while',
-]);
-
-const PRIMITIVE_TYPE_NAMES = new Set([
-    'bool',
-    'char',
-    'f32',
-    'f64',
-    'i8',
-    'i16',
-    'i32',
-    'i64',
-    'i128',
-    'isize',
-    'str',
-    'u8',
-    'u16',
-    'u32',
-    'u64',
-    'u128',
-    'unit',
-    'usize',
-]);
-
-function isUppercaseIdentifier(value?: string): boolean {
-    if (!value || value.length === 0) {
-        return false;
-    }
-    const first = value.codePointAt(0);
-    return first != null && first >= 65 && first <= 90;
-}
-
-function normalizeTokenType(kind?: string, debug?: string, value?: string): EditorTokenType {
-    if (!kind) {
-        return 'default';
-    }
-    if (kind.startsWith('Kw') || kind.startsWith('Dir') || kind === 'At') return 'keyword';
-    if (kind === 'VoidMarker') return 'literal-void';
-    if (kind === 'UnitLiteral') return 'literal-unit';
-    if (kind.includes('String') || kind.includes('Mlstr')) return 'literal-string';
-    if (kind.includes('CharLiteral')) return 'literal-char';
-    if (kind.includes('BoolLiteral')) return 'literal-bool';
-    if (kind.includes('IntLiteral') || kind.includes('FloatLiteral')) return 'literal-number';
-    if (kind.includes('Comment')) return 'comment';
-    if (kind === 'Ident' && IDENT_KEYWORDS.has(value ?? '')) return 'keyword';
-    if (kind === 'Ident' && value === 'void') return 'literal-void';
-    if (kind === 'Ident' && value === 'unit') return 'literal-unit';
-    if (kind === 'Ident' && (PRIMITIVE_TYPE_NAMES.has(value ?? '') || isUppercaseIdentifier(value))) return 'type';
-    if (kind === 'Ident') return 'variable';
-    if (OPERATOR_TOKEN_KINDS.has(kind)) return 'operator';
-    if (PUNCTUATION_TOKEN_KINDS.has(kind)) return 'punctuation';
-    if (debug && String(debug).includes('Fn')) return 'function';
-    return 'default';
-}
-
-function tokenizeDirectiveSpan(prepared: PreparedLanguageAnalysis, span: NonNullable<ReturnType<typeof spanFromPrepared>>): EditorToken[] {
-    const lineEnd = prepared.text.indexOf('\n', span.startIndex);
-    const expandedEnd = lineEnd === -1 ? prepared.text.length : lineEnd;
-    const text = prepared.text.slice(span.startIndex, Math.max(span.endIndex, expandedEnd));
-    const tokens: EditorToken[] = [];
-    let offset = 0;
-
-    const push = (start: number, end: number, type: EditorTokenType) => {
-        if (end > start) {
-            tokens.push({
-                startIndex: span.startIndex + start,
-                endIndex: span.startIndex + end,
-                type,
-            });
-        }
-    };
-
-    while (offset < text.length) {
-        const ch = text[offset];
-        if (/\s/.test(ch)) {
-            offset += 1;
-            continue;
-        }
-        if (ch === '#') {
-            let cursor = offset + 1;
-            while (cursor < text.length && /[A-Za-z0-9_-]/.test(text[cursor])) {
-                cursor += 1;
-            }
-            push(offset, cursor, 'keyword');
-            offset = cursor;
-            continue;
-        }
-        if (ch === '"' || ch === '\'') {
-            const quote = ch;
-            let cursor = offset + 1;
-            while (cursor < text.length) {
-                const current = text[cursor];
-                if (current === '\\') {
-                    cursor += 2;
-                    continue;
-                }
-                cursor += 1;
-                if (current === quote) {
-                    break;
-                }
-            }
-            push(offset, Math.min(cursor, text.length), 'literal-string');
-            offset = Math.min(cursor, text.length);
-            continue;
-        }
-        if (ch === '@') {
-            let cursor = offset + 1;
-            while (cursor < text.length && /[A-Za-z0-9_-]/.test(text[cursor])) {
-                cursor += 1;
-            }
-            push(offset, cursor, 'keyword');
-            offset = cursor;
-            continue;
-        }
-        if (/[0-9]/.test(ch)) {
-            let cursor = offset + 1;
-            while (cursor < text.length && /[0-9_]/.test(text[cursor])) {
-                cursor += 1;
-            }
-            push(offset, cursor, 'literal-number');
-            offset = cursor;
-            continue;
-        }
-        if (/[A-Za-z_]/.test(ch)) {
-            let cursor = offset + 1;
-            while (cursor < text.length && /[A-Za-z0-9_-]/.test(text[cursor])) {
-                cursor += 1;
-            }
-            const word = text.slice(offset, cursor);
-            const type = IDENT_KEYWORDS.has(word)
-                ? 'keyword'
-                : word === 'void'
-                    ? 'literal-void'
-                    : word === 'unit'
-                        ? 'literal-unit'
-                        : PRIMITIVE_TYPE_NAMES.has(word) || isUppercaseIdentifier(word)
-                            ? 'type'
-                            : 'variable';
-            push(offset, cursor, type);
-            offset = cursor;
-            continue;
-        }
-        if ('*&|+-/=!%\\'.includes(ch)) {
-            push(offset, offset + 1, 'operator');
-            offset += 1;
-            continue;
-        }
-        if ('()[]{}:;,.<>'.includes(ch)) {
-            push(offset, offset + 1, 'punctuation');
-            offset += 1;
-            continue;
-        }
-        offset += 1;
-    }
-
-    return tokens;
-}
-
 function prepareAnalysis(text: string, snapshot?: LanguageAnalysisSnapshot | null): PreparedLanguageAnalysis {
     const safeSnapshot = snapshot ?? {};
     const activePath = activePathFromSnapshot(safeSnapshot);
@@ -779,30 +586,23 @@ function prepareAnalysis(text: string, snapshot?: LanguageAnalysisSnapshot | nul
             definitionById.set(Number(definition?.id), definition as AnalysisDefinition);
         }
     }
-    const tokenClassificationByIndex = new Map<number, AnalysisTokenClassification>();
-    for (const classification of analysisArray(safeSnapshot.semantics?.token_classifications)) {
-        if (Number.isFinite(classification?.token_index)) {
-            tokenClassificationByIndex.set(Number(classification?.token_index), classification);
-        }
-    }
     return {
         text,
         snapshot: safeSnapshot,
         activePath,
         offsets: buildOffsetMaps(text),
         definitionById,
-        tokenClassificationByIndex,
+        resolutionByIndex: byTokenIndex(safeSnapshot.semantics?.token_resolution),
     };
 }
 
 function tokenResolutionAt(prepared: PreparedLanguageAnalysis, tokenIndex: number): AnalysisTokenResolution | null {
-    const resolutions = analysisArray(prepared.snapshot.semantics?.token_resolution);
-    return resolutions.find((item) => Number(item?.token_index) === tokenIndex) ?? null;
+    return prepared.resolutionByIndex.get(tokenIndex) ?? null;
 }
 
 function tokenSemanticAt(prepared: PreparedLanguageAnalysis, tokenIndex: number): AnalysisTokenSemantic | null {
-    const semantics = analysisArray(prepared.snapshot.semantics?.token_semantics);
-    return semantics.find((item) => Number(item?.token_index) === tokenIndex) ?? null;
+    prepared.semanticByIndex ??= byTokenIndex(prepared.snapshot.semantics?.token_semantics);
+    return prepared.semanticByIndex.get(tokenIndex) ?? null;
 }
 
 const EDITOR_TOKEN_TYPE_VALUES = new Set<EditorTokenType>([
@@ -843,10 +643,6 @@ function normalizeEditorTokenType(value: unknown): EditorTokenType | null {
         : null;
 }
 
-function tokenClassificationAt(prepared: PreparedLanguageAnalysis, tokenIndex: number): AnalysisTokenClassification | null {
-    return prepared.tokenClassificationByIndex.get(tokenIndex) ?? null;
-}
-
 function editorTokenTypeForDefinitionKind(kind?: string | null): EditorTokenType | null {
     switch (kind) {
         case 'fn':
@@ -867,94 +663,29 @@ function editorTokenTypeForDefinitionKind(kind?: string | null): EditorTokenType
     }
 }
 
-function tokenAt(prepared: PreparedLanguageAnalysis, index: number): { token: AnalysisToken; tokenIndex: number; span: NonNullable<ReturnType<typeof spanFromPrepared>> } | null {
-    const tokens = analysisArray(prepared.snapshot.lex?.tokens);
-    for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
-        const token = tokens[tokenIndex];
-        const span = spanFromPrepared(prepared, token);
-        if (span && index >= span.startIndex && index < span.endIndex) {
-            return { token, tokenIndex, span };
-        }
-    }
-    return null;
+function tokenAt(prepared: PreparedLanguageAnalysis, index: number) {
+    prepared.tokenAt ??= indexTokens(analysisArray(prepared.snapshot.lex?.tokens),
+        span => spanFromPrepared(prepared, span));
+    return prepared.tokenAt(index);
 }
 
-function referenceAt(prepared: PreparedLanguageAnalysis, index: number): AnalysisReference | null {
-    const references = analysisArray(prepared.snapshot.resolve?.references);
-    let best: AnalysisReference | null = null;
-    let bestWidth = Number.MAX_SAFE_INTEGER;
-    for (const reference of references) {
-        const span = spanFromPrepared(prepared, { span: reference?.span });
-        if (!span) {
-            continue;
-        }
-        if (index >= span.startIndex && index < span.endIndex) {
-            const width = span.endIndex - span.startIndex;
-            if (width < bestWidth) {
-                best = reference;
-                bestWidth = width;
-            }
-        }
-    }
-    return best;
-}
-
-function walkAnalysisNodes(node: unknown, visit: (value: AnalysisTreeNode) => void): void {
-    if (!node || typeof node !== 'object') {
-        return;
-    }
-    const treeNode = node as AnalysisTreeNode;
-    visit(treeNode);
-    for (const value of Object.values(treeNode)) {
-        if (Array.isArray(value)) {
-            for (const entry of value) {
-                walkAnalysisNodes(entry, visit);
-            }
-        } else if (value && typeof value === 'object') {
-            walkAnalysisNodes(value, visit);
-        }
-    }
-}
-
-function expressionSpanFromAst(prepared: PreparedLanguageAnalysis, tokenSpan: TokenInsight['tokenSpan']): { start: number; end: number } | null {
+function expressionSpanFromAst(prepared: PreparedLanguageAnalysis, tokenSpan: TokenInsight['tokenSpan']) {
     const root = prepared.snapshot.parse?.module?.root;
-    if (!root) {
-        return null;
-    }
+    if (!root) return null;
+    prepared.expressionAt ??= indexExpressions(root, span => spanFromPrepared(prepared, span));
+    return prepared.expressionAt(tokenSpan);
+}
 
-    const tokenWidth = tokenSpan.endIndex - tokenSpan.startIndex;
-    let best: { start: number; end: number } | null = null;
-    let bestWidth = Number.MAX_SAFE_INTEGER;
-
-    walkAnalysisNodes(root, (node) => {
-        const span = spanFromPrepared(prepared, node);
-        if (!span) {
-            return;
-        }
-        if (span.startIndex !== tokenSpan.startIndex) {
-            return;
-        }
-        if (span.endIndex < tokenSpan.endIndex || span.startIndex > tokenSpan.startIndex || span.endIndex <= span.startIndex) {
-            return;
-        }
-        const width = span.endIndex - span.startIndex;
-        if (width < tokenWidth) {
-            return;
-        }
-        if (width > tokenWidth && width < bestWidth) {
-            best = { start: span.startIndex, end: span.endIndex };
-            bestWidth = width;
-        }
-    });
-
-    return best;
+function resolvedDefinition(prepared: PreparedLanguageAnalysis, resolution: AnalysisTokenResolution | null) {
+    return resolution?.resolved_definition
+        ?? (resolution?.resolved_def_id != null ? prepared.definitionById.get(Number(resolution.resolved_def_id)) : null);
 }
 
 function definitionCandidates(prepared: PreparedLanguageAnalysis, resolution: AnalysisTokenResolution | null): DefinitionCandidate[] {
     if (!resolution) {
         return [];
     }
-    const definitions = Array.isArray(resolution.candidate_definitions)
+    const definitions = resolution.candidate_definitions?.length
         ? resolution.candidate_definitions
         : analysisArray(resolution.candidate_def_ids)
             .map((id) => prepared.definitionById.get(Number(id)))
@@ -1032,6 +763,7 @@ function collectDiagnostics(prepared: PreparedLanguageAnalysis): EditorDiagnosti
 
 function buildEditorTokens(prepared: PreparedLanguageAnalysis): EditorToken[] {
     const tokens = analysisArray(prepared.snapshot.lex?.tokens);
+    let directiveEnd = 0;
     const output: EditorToken[] = [];
     const skipKinds = new Set(['Indent', 'Dedent', 'Eof', 'Newline']);
 
@@ -1046,12 +778,13 @@ function buildEditorTokens(prepared: PreparedLanguageAnalysis): EditorToken[] {
             continue;
         }
 
+        if (span.startIndex < directiveEnd) continue;
         if (kind.startsWith('Dir')) {
-            output.push(...tokenizeDirectiveSpan(prepared, span));
+            directiveEnd = highlightDirective(prepared.text, span.startIndex, span.endIndex, kind, output);
             continue;
         }
 
-        const type = normalizeTokenType(kind, token?.debug, typeof token?.value === 'string' ? token.value : undefined);
+        const type = normalizeTokenType(kind, typeof token?.value === 'string' ? token.value : undefined);
         output.push({
             startIndex: span.startIndex,
             endIndex: span.endIndex,
@@ -1060,10 +793,14 @@ function buildEditorTokens(prepared: PreparedLanguageAnalysis): EditorToken[] {
     }
 
     output.sort((left, right) => left.startIndex - right.startIndex || left.endIndex - right.endIndex);
-    return output;
+    return output.filter((token, i) => i === 0 || token.startIndex >= output[i - 1].endIndex);
 }
 
 function buildSemanticHighlightTokens(prepared: PreparedLanguageAnalysis): EditorToken[] {
+    const classifications = new Map<number, AnalysisTokenClassification>();
+    for (const item of analysisArray(prepared.snapshot.semantics?.token_classifications)) {
+        if (Number.isFinite(item?.token_index)) classifications.set(Number(item.token_index), item);
+    }
     const tokens = analysisArray(prepared.snapshot.lex?.tokens);
     const output: EditorToken[] = [];
     const skipKinds = new Set(['Indent', 'Dedent', 'Eof', 'Newline']);
@@ -1080,19 +817,13 @@ function buildSemanticHighlightTokens(prepared: PreparedLanguageAnalysis): Edito
         }
 
         let type: EditorTokenType | null = null;
-        const classification = tokenClassificationAt(prepared, tokenIndex);
+        const classification = classifications.get(tokenIndex);
         const classifiedType = normalizeEditorTokenType(classification?.category);
         if (classifiedType) {
             type = classifiedType;
         } else {
             const resolution = tokenResolutionAt(prepared, tokenIndex);
-            if (resolution?.resolved_def_id != null) {
-                const definition = prepared.definitionById.get(Number(resolution.resolved_def_id));
-                const resolvedType = editorTokenTypeForDefinitionKind(definition?.kind);
-                if (resolvedType) {
-                    type = resolvedType;
-                }
-            }
+            type = editorTokenTypeForDefinitionKind(resolvedDefinition(prepared, resolution)?.kind);
         }
         if (!type) {
             continue;
@@ -1153,36 +884,14 @@ function buildInlayHints(prepared: PreparedLanguageAnalysis): EditorInlayHint[] 
     return output;
 }
 
-function walkAstRanges(node: unknown, output: EditorFoldingRange[]): void {
-    if (!node || typeof node !== 'object') {
-        return;
-    }
-    const treeNode = node as AnalysisTreeNode;
-    if (treeNode.kind === 'Block' && treeNode.span && Number(treeNode.span.end_line ?? 0) > Number(treeNode.span.start_line ?? 0)) {
-        output.push({
-            startLine: Number(treeNode.span.start_line ?? 0),
-            endLine: Number(treeNode.span.end_line ?? 0),
-            placeholder: '...',
-        });
-    }
-    for (const value of Object.values(treeNode)) {
-        if (Array.isArray(value)) {
-            for (const entry of value) {
-                walkAstRanges(entry, output);
-            }
-        } else if (value && typeof value === 'object') {
-            walkAstRanges(value, output);
-        }
-    }
-}
-
-function buildFoldingRanges(prepared: PreparedLanguageAnalysis): EditorFoldingRange[] {
-    const root = prepared.snapshot.parse?.module?.root;
-    if (!root) {
-        return [];
-    }
+export function foldingRangesFromParse(parse: LanguageAnalysisSnapshot['parse']): EditorFoldingRange[] {
     const output: EditorFoldingRange[] = [];
-    walkAstRanges(root, output);
+    walkAnalysisNodes(parse?.module?.root, node => {
+        if (node.kind !== 'Block' || !node.span) return;
+        const startLine = Number(node.span.start_line ?? 0);
+        const endLine = Number(node.span.end_line ?? 0);
+        if (endLine > startLine) output.push({ startLine, endLine, placeholder: '...' });
+    });
     output.sort((left, right) => left.startLine - right.startLine || left.endLine - right.endLine);
     return output;
 }
@@ -1193,7 +902,7 @@ export function buildEditorUpdatePayloadFromAnalysis(text: string, snapshot?: La
         tokens: buildEditorTokens(prepared),
         semanticHighlightTokens: buildSemanticHighlightTokens(prepared),
         diagnostics: collectDiagnostics(prepared),
-        foldingRanges: buildFoldingRanges(prepared),
+        foldingRanges: foldingRangesFromParse(prepared.snapshot.parse),
         semanticTokens: buildSemanticTokens(prepared),
         inlayHints: buildInlayHints(prepared),
         config: {
@@ -1201,6 +910,52 @@ export function buildEditorUpdatePayloadFromAnalysis(text: string, snapshot?: La
             highlightIndent: true,
         },
     };
+}
+
+// 表示に必要な字句だけを直ちに返す。編集範囲の両端を行境界に広げ、
+// 結合・分割された行だけを読み直す。前の版の意味解析結果には依存しない。
+export function previewTokens(text: string, previousText?: string, previous?: EditorToken[] | null): EditorToken[] {
+    const out: EditorToken[] = [];
+    // 埋め込み命令の範囲は指令と後続行の字下げで決まる。指令の削除時にも
+    // 表示を残さないよう、埋め込みを含む版の更新は先頭から状態を求める。
+    if (previousText == null || !previous || containsRawBlock(text) || containsRawBlock(previousText)) {
+        highlightLines(text, 0, text.length, out);
+        return out;
+    }
+    const diff = diffTexts(previousText, text);
+    if (!diff) return previous;
+    const start = diff.start === 0 ? 0 : text.lastIndexOf('\n', diff.start - 1) + 1;
+    const newline = text.indexOf('\n', diff.nextEnd);
+    const end = newline < 0 ? text.length : newline;
+    const previousEnd = end - diff.delta;
+    let i = 0;
+    while (i < previous.length && previous[i].endIndex <= start) out.push(previous[i++]);
+    highlightLines(text, start, end, out);
+    while (i < previous.length && previous[i].startIndex < previousEnd) i++;
+    for (; i < previous.length; i++) {
+        const token = previous[i];
+        out.push(diff.delta === 0 ? token : {
+            startIndex: token.startIndex + diff.delta,
+            endIndex: token.endIndex + diff.delta,
+            type: token.type,
+        });
+    }
+    return out;
+}
+
+// 解析済みの範囲が優先される。通常コメントと書きかけの字句は
+// コンパイラの字句列に現れないことがあるため、同じ版の表示用字句で補う。
+export function overlayTokens(base: EditorToken[], authoritative: EditorToken[]): EditorToken[] {
+    if (!authoritative.length) return base;
+    const out: EditorToken[] = [];
+    let i = 0;
+    for (const token of authoritative) {
+        while (i < base.length && base[i].endIndex <= token.startIndex) out.push(base[i++]);
+        while (i < base.length && base[i].startIndex < token.endIndex) i++;
+        out.push(token);
+    }
+    while (i < base.length) out.push(base[i++]);
+    return out;
 }
 
 export function remapEditorUpdatePayloadForTextChange(previousText: string, nextText: string, previousPayload?: EditorUpdatePayload | null): EditorUpdatePayload | null {
@@ -1324,7 +1079,10 @@ export function remapEditorUpdatePayloadForTextChange(previousText: string, next
 }
 
 export function getTokenInsightFromAnalysis(text: string, snapshot: LanguageAnalysisSnapshot | null | undefined, index: number): TokenInsight | null {
-    const prepared = prepareAnalysis(text, snapshot);
+    return tokenInsight(prepareAnalysis(text, snapshot), index);
+}
+
+function tokenInsight(prepared: PreparedLanguageAnalysis, index: number): TokenInsight | null {
     const hit = tokenAt(prepared, index);
     if (!hit) {
         return null;
@@ -1332,8 +1090,7 @@ export function getTokenInsightFromAnalysis(text: string, snapshot: LanguageAnal
 
     const semantic = tokenSemanticAt(prepared, hit.tokenIndex);
     const resolution = tokenResolutionAt(prepared, hit.tokenIndex);
-    const definition = resolution?.resolved_definition
-        ?? (resolution?.resolved_def_id != null ? prepared.definitionById.get(Number(resolution.resolved_def_id)) : null);
+    const definition = resolvedDefinition(prepared, resolution);
     const candidates = definitionCandidates(prepared, resolution);
     const exprSpan = semantic?.expr_span ?? semantic?.expression_range ?? null;
     const argSpan = semantic?.arg_span ?? semantic?.arg_range ?? null;
@@ -1343,7 +1100,7 @@ export function getTokenInsightFromAnalysis(text: string, snapshot: LanguageAnal
     return {
         tokenIndex: hit.tokenIndex,
         tokenKind: String(hit.token?.kind ?? ''),
-        tokenSpan: hit.span,
+        tokenSpan: { ...hit.span },
         inferredType: semantic?.inferred_type ?? null,
         exprSpan: exprRange,
         argIndex: Number.isInteger(semantic?.arg_index) ? Number(semantic?.arg_index) : null,
@@ -1456,15 +1213,18 @@ export function mapAnalysisSpanToTextRange(text: string, source?: AnalysisSpan |
 }
 
 export function getHoverInfoFromAnalysis(text: string, snapshot: LanguageAnalysisSnapshot | null | undefined, index: number): HoverInfo | null {
-    const prepared = prepareAnalysis(text, snapshot);
-    const insight = getTokenInsightFromAnalysis(text, snapshot, index);
+    return hoverInfo(prepareAnalysis(text, snapshot), index);
+}
+
+function hoverInfo(prepared: PreparedLanguageAnalysis, index: number): HoverInfo | null {
+    const insight = tokenInsight(prepared, index);
     if (!insight) {
         return null;
     }
 
     const lines: string[] = [];
     const expressionSpan = resolveHoverExpressionSpan(prepared, insight);
-    const expression = formatHoverExpression(text, expressionSpan);
+    const expression = formatHoverExpression(prepared.text, expressionSpan);
     if (expression) {
         lines.push(`expr: ${expression}`);
     }
@@ -1493,51 +1253,53 @@ export function getHoverInfoFromAnalysis(text: string, snapshot: LanguageAnalysi
 }
 
 export function getDefinitionLocationFromAnalysis(text: string, snapshot: LanguageAnalysisSnapshot | null | undefined, index: number): DefinitionLocation | null {
-    const prepared = prepareAnalysis(text, snapshot);
-    const insight = getTokenInsightFromAnalysis(text, snapshot, index);
-    if (insight?.resolvedDefinition?.span) {
-        return definitionLocationFromSpan(prepared, insight.resolvedDefinition.span);
-    }
-    return null;
+    return definitionLocation(prepareAnalysis(text, snapshot), index);
+}
+
+function definitionLocation(prepared: PreparedLanguageAnalysis, index: number): DefinitionLocation | null {
+    const hit = tokenAt(prepared, index);
+    if (!hit) return null;
+    const resolution = tokenResolutionAt(prepared, hit.tokenIndex);
+    const definition = resolvedDefinition(prepared, resolution);
+    return definitionLocationFromSpan(prepared, definition?.span);
 }
 
 export function getOccurrencesFromAnalysis(text: string, snapshot: LanguageAnalysisSnapshot | null | undefined, index: number): Occurrence[] {
+    return occurrences(prepareAnalysis(text, snapshot), index);
+}
+
+function occurrences(prepared: PreparedLanguageAnalysis, index: number): Occurrence[] {
+    const hit = tokenAt(prepared, index);
+    if (!hit) return [];
+    const resolution = tokenResolutionAt(prepared, hit.tokenIndex);
+    if (!resolution) return [];
+    prepared.occurrences ??= indexReferences(analysisArray(prepared.snapshot.resolve?.references),
+        prepared.resolutionByIndex.values(), span => spanFromPrepared(prepared, span));
+    return prepared.occurrences(resolution.resolved_def_id ?? null, resolution.name);
+}
+
+// 版が確定した解析結果だけを共有する。単発の公開 API は渡された内容を
+// 毎回読み、同じ名前や本文を持つ別ファイルの参照先を引き継がない。
+export function createAnalysisQueries(text: string, snapshot: LanguageAnalysisSnapshot) {
     const prepared = prepareAnalysis(text, snapshot);
-    const insight = getTokenInsightFromAnalysis(text, snapshot, index);
-    if (!insight) {
-        return [];
-    }
-
-    const references = analysisArray(prepared.snapshot.resolve?.references);
-    const output: Occurrence[] = [];
-    for (const reference of references) {
-        if (insight.resolvedDefId != null && reference?.resolved_def_id === insight.resolvedDefId) {
-            const span = spanFromPrepared(prepared, { span: reference.span });
-            if (span) {
-                output.push({ startIndex: span.startIndex, endIndex: span.endIndex });
-            }
-        }
-    }
-    if (output.length > 0) {
-        return output;
-    }
-
-    const resolution = tokenResolutionAt(prepared, insight.tokenIndex);
-    if (!resolution?.name) {
-        return [];
-    }
-    for (const reference of references) {
-        if (reference?.name === resolution.name) {
-            const span = spanFromPrepared(prepared, { span: reference.span });
-            if (span) {
-                output.push({ startIndex: span.startIndex, endIndex: span.endIndex });
-            }
-        }
-    }
-    return output;
+    return {
+        getTokenInsight: (index: number) => tokenInsight(prepared, index),
+        getHoverInfo: (index: number) => hoverInfo(prepared, index),
+        getDefinitionLocation: (index: number) => definitionLocation(prepared, index),
+        getOccurrences: (index: number) => occurrences(prepared, index),
+        setParse(parse: LanguageAnalysisSnapshot['parse']) {
+            if (prepared.snapshot.parse === parse) return;
+            prepared.snapshot = { ...prepared.snapshot, parse };
+            prepared.expressionAt = undefined;
+        },
+    };
 }
 
 const bridge = {
+    createAnalysisQueries,
+    foldingRangesFromParse,
+    previewTokens,
+    overlayTokens,
     buildEditorUpdatePayloadFromAnalysis,
     remapEditorUpdatePayloadForTextChange,
     getTokenInsightFromAnalysis,

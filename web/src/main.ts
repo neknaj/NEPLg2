@@ -1,6 +1,6 @@
 import { loadPreviewFont } from './gui-font/raster.js';
 import { VFS } from './runtime/vfs.js';
-import { trackPreparation } from './runtime/prepared-run.js';
+import { schedulePreparation, trackPreparation } from './runtime/prepared-run.js';
 import { readCompilerAssetsFromDocument } from './runtime/compiler-assets.js';
 import {
     mountBundledGuiFontResources,
@@ -83,7 +83,7 @@ export function startApp() {
         guiDebug: document.getElementById('gui-debug') as HTMLElement,
         popup,
         vfs,
-        createNeplProvider: () => new NEPLg2LanguageProvider({ vfs, trackPreparation }),
+        createNeplProvider: () => new NEPLg2LanguageProvider({ vfs, schedulePreparation, trackPreparation }),
         getCompilerMode: () => compilerMode,
         beforeWasmExecution: guiFontResourceExecutionPreflight,
         cursorSpan,
@@ -112,13 +112,25 @@ export function startApp() {
         panelManager.executeInFocusedTerminal(command);
     }
 
+    let runVersion = 0;
     async function runCurrentFile() {
+        const version = ++runVersion;
         panelManager.saveFocusedEditorTab();
-        if (!(await ensureGuiFontResourcesForRun())) {
+        const editor = panelManager.getFocusedEditorRuntime();
+        const terminal = panelManager.getFocusedTerminalRuntime();
+        const path = panelManager.getActiveEditorTabPath();
+        const fonts = await guiFontResourceMountPromise;
+        if (version !== runVersion
+            || panelManager.getFocusedEditorRuntime() !== editor
+            || panelManager.getFocusedTerminalRuntime() !== terminal
+            || panelManager.getActiveEditorTabPath() !== path) return;
+        if (!fonts.ok) {
+            showGuiFontResourceError(fonts.error);
             return;
         }
-        const activePath = panelManager.getActiveEditorTabPath() || '/README';
-        executeCommand(`neplg2 run -i ${activePath}`);
+        // フォントの取得中に同じ文書が編集された場合も、最新の内容で実行する。
+        panelManager.saveFocusedEditorTab();
+        panelManager.executeInFocusedTerminal(`neplg2 run -i ${path || '/README'}`, 'run-button');
     }
 
     function compileCurrentFile() {
@@ -140,16 +152,8 @@ export function startApp() {
         terminalStatusSpan.textContent = `wasi-target:${compilerMode}`;
     }
 
-    async function ensureGuiFontResourcesForRun(): Promise<boolean> {
-        const preflightMessage = await guiFontResourceExecutionPreflight();
-        if (!preflightMessage) {
-            return true;
-        }
-        const result = await guiFontResourceMountPromise;
-        if (result.ok) {
-            return true;
-        }
-
+    function showGuiFontResourceError(error: GuiFontResourceMountError) {
+        const preflightMessage = formatGuiFontResourceMountError(error);
         panelManager.ensureTerminalLeaf();
         const terminal = panelManager.getFocusedTerminalRuntime();
         if (terminal) {
@@ -159,10 +163,9 @@ export function startApp() {
                 { text: preflightMessage, color: '#c9d1d9' },
             ]);
         } else {
-            console.error('[Playground] GUI font resource mount failed:', result.error);
+            console.error('[Playground] GUI font resource mount failed:', error);
         }
-        terminalStatusSpan.textContent = `gui-font:${result.error.kind}`;
-        return false;
+        terminalStatusSpan.textContent = `gui-font:${error.kind}`;
     }
 
     async function guiFontResourceExecutionPreflight(): Promise<string | null> {
@@ -202,6 +205,7 @@ export function startApp() {
         panelManager.showEditorHelp(editorHelpBtn.getBoundingClientRect());
     });
     resetLayoutBtn.addEventListener('click', () => {
+        runVersion++;
         panelManager.resetWorkspaceLayout();
         if (!panelManager.getActiveEditorTabPath()) {
             openInitialDocument();
@@ -216,6 +220,7 @@ export function startApp() {
         }
     });
     stopBtn.addEventListener('click', () => {
+        runVersion++;
         panelManager.stopActiveProcess();
     });
     fontSizeSelect.addEventListener('change', updateFontSize);

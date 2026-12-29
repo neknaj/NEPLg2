@@ -20,7 +20,8 @@
 //: - Conway rule は `LifeCellState` と neighbour count の `match` で表し、timer event だけで animation を進めます。
 //:
 //: [注意/ちゅうい]:
-//: - owner-backed aggregate を user source の struct に埋め込むことは resource checker が禁止するため、board owner は裸の `BitSet` として扱います。
+//: - イベントループが盤面の `BitSet` を所有し、描画関数が借用する。
+//: - ホストがウィンドウを登録できるよう、フレームの送信を完了してからタイマーを設定する。
 //: - Web stdout protocol は `platforms/gui/web` の fallback transport であり、正式 host import ABI へ置き換える予定です。
 #entry main
 #indent 4
@@ -29,17 +30,21 @@
 #import "alloc/collections/bitset" as bitset
 #import "alloc/collections/bitset" as { BitSet, BitSetUpdateError }
 #import "alloc/gui/app" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web" as *
+#import "platforms/gui/web/input" as *
+#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
-#import "std/stdio" as *
+#import "std/stdio/print" as *
+
+fn main_window %fn void i32 \void:
+    2
 
 struct LifeModel:
     generation %i32
@@ -160,9 +165,6 @@ fn life_animation_timer_id %fn void i32 \void:
 
 fn life_animation_interval_ms %fn void i32 \void:
     250
-
-fn life_idle_wait_ms %fn void i32 \void:
-    60000
 
 fn life_neighbor_scan_start %fn void i32 \void:
     sub 0 1
@@ -731,10 +733,10 @@ fn life_timer_interval_for_model %fn &LifeModel i32 \model:
 
 fn life_present_timer %impure fn &LifeModel Result unit GuiError \model:
     let interval_ms %i32 life_timer_interval_for_model model
-    gui_web_stdout_animation_timer 2 life_animation_timer_id interval_ms
+    gui_web_stdout_animation_timer main_window life_animation_timer_id interval_ms
 
 fn life_present_frame %impure fn &LifeModel impure fn &BitSet Result unit GuiError \model\cells:
-    match gui_web_stdout_frame_begin 2 life_frame_width life_frame_height "NEPLg2 Life":
+    match gui_web_stdout_frame_begin main_window life_frame_width life_frame_height "NEPLg2 Life":
         Result::Ok _:
             let board_rect %GuiRect gui_rect_new 0 0 life_board_width_px life_board_height_px
             match gui_web_stdout_fill_rect board_rect life_color_background:
@@ -746,9 +748,9 @@ fn life_present_frame %impure fn &LifeModel impure fn &BitSet Result unit GuiErr
                                 Result::Ok _:
                                     match life_present_controls model cells:
                                         Result::Ok _:
-                                            match life_present_timer model:
+                                            match gui_web_stdout_frame_end:
                                                 Result::Ok _:
-                                                    gui_web_stdout_frame_end
+                                                    life_present_timer model
                                                 Result::Err err:
                                                     Result::Err err
                                         Result::Err err:
@@ -880,7 +882,7 @@ fn life_event_loop %impure fn LifeModel impure fn BitSet unit \initial_model\ini
     let mut running %bool true
     while running:
         do:
-            match gui_web_wait_event_result life_idle_wait_ms:
+            match next_window_event main_window:
                 Result::Ok event_result:
                     match event_result:
                         Option::Some web_event:
@@ -1005,7 +1007,7 @@ fn life_event_loop %impure fn LifeModel impure fn BitSet unit \initial_model\ini
                                         Option::None:
                                             unit
                         Option::None:
-                            unit
+                            set running false
                 Result::Err _:
                     println "life gui input unsupported";
                     set running false

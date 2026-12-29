@@ -14,32 +14,51 @@ class EditorRenderer {
         this.lastBlinkTime = 0;
         this.lastFrameTime = 0;
         this.targetFPS = 60;
+        this.frame = null;
+        this.drawFrame = this.renderLoop.bind(this);
+        this.invalidate = () => { this.drawn = null; };
+        this.restoreContext = () => {
+            const dpr = window.devicePixelRatio || 1;
+            this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+            this.ctx.scale(dpr, dpr);
+            this.ctx.font = this.editor.font;
+            this.ctx.textBaseline = 'middle';
+            this.invalidate();
+        };
+        this.refreshFont = () => {
+            this.editor.setFontSize?.(this.editor.fontSize);
+            this.invalidate();
+        };
     }
 
     /**
      * 各行のY座標を再計算します。折り畳みされた行は -1 としてマークします。
      */
     recalculateLinePositions() {
-        let currentY = this.editor.geom.padding;
+        const { padding, lineHeight } = this.editor.geom;
         const lineCount = this.editor.lines.length;
-
-        this.editor.lineYPositions = new Array(lineCount).fill(-1);
-
-        for (let i = 0; i < lineCount; i++) {
-            // 折り畳み範囲の開始行は必ず表示する
-            this.editor.lineYPositions[i] = currentY;
-            currentY += this.editor.geom.lineHeight;
-
-            const foldRange = this.editor.foldingRangeByStartLine
-                ? this.editor.foldingRangeByStartLine.get(i)
-                : this.editor.foldingRanges.find(r => r.startLine === i);
-
-            if (this.editor.foldedLines.has(i) && foldRange) {
-                for (let j = foldRange.startLine + 1; j <= foldRange.endLine; j++) {
-                    this.editor.lineYPositions[j] = -1; // Folded
-                }
-                i = foldRange.endLine; // 次の行へジャンプ
+        const folds = this.editor.foldedLines;
+        const ranges = this.editor.foldingRangeByStartLine || this.editor.foldingRanges;
+        const layout = this.layout;
+        // 各行は等高である。スクロールや色の変更では行位置を再計算しない。
+        if (!layout || layout.count !== lineCount || layout.height !== lineHeight
+            || layout.padding !== padding || layout.folded.length !== folds.size
+            || folds.size && (layout.ranges !== ranges || !layout.folded.every(i => folds.has(i)))) {
+            const rows = folds.size ? [] : null;
+            const positions = new Array(lineCount).fill(-1);
+            let visible = 0;
+            for (let i = 0; i < lineCount; i++) {
+                positions[i] = padding + visible++ * lineHeight;
+                if (!rows) continue;
+                rows.push(i);
+                if (!folds.has(i)) continue;
+                const foldRange = this.editor.foldingRangeByStartLine
+                    ? ranges.get(i)
+                    : ranges.find(r => r.startLine === i);
+                if (foldRange && foldRange.endLine > i) i = foldRange.endLine;
             }
+            this.editor.lineYPositions = positions;
+            this.layout = { count: lineCount, height: lineHeight, padding, folded: [...folds], ranges, rows };
         }
 
         const dpr = window.devicePixelRatio || 1;
@@ -51,22 +70,57 @@ class EditorRenderer {
      * レンダリングループを開始します。
      */
     start() {
+        if (this.frame !== null) return;
+        this.invalidate();
+        window.document?.fonts?.addEventListener('loadingdone', this.refreshFont);
+        this.editor.canvas.addEventListener?.('contextrestored', this.restoreContext);
         this.lastFrameTime = performance.now();
-        requestAnimationFrame(this.renderLoop.bind(this));
+        this.frame = requestAnimationFrame(this.drawFrame);
+    }
+
+    dispose() {
+        if (this.frame !== null) cancelAnimationFrame(this.frame);
+        this.frame = null;
+        window.document?.fonts?.removeEventListener('loadingdone', this.refreshFont);
+        this.editor.canvas.removeEventListener?.('contextrestored', this.restoreContext);
+        this.invalidate();
+    }
+
+    // 行と解析結果の配列は、編集や解析の完了時に置き換わる。
+    // 折り畳みだけは同じ集合を更新するため、前回の表示行とも照合する。
+    needsRedraw() {
+        const e = this.editor;
+        const view = [
+            e.canvas.width, e.canvas.height, window.devicePixelRatio,
+            e.font, e.geom.padding, e.geom.lineHeight, e.geom.gutterWidth, e.geom.h_width,
+            e.scrollX, e.scrollY, e.lines, e.tokensByLine, e.diagnosticsByLine,
+            e.foldingRangeByStartLine, e.foldedLines.size, e.highlightedOccurrences, e.bracketHighlights,
+            e.cursor, e.selectionStart, e.selectionEnd, e.isFocused, e.cursorBlinkState,
+            e.isOverwriteMode, e.isComposing, e.compositionText, e.colors, e.langConfig,
+            e.langConfig.highlightIndent, e.langConfig.highlightWhitespace,
+            e.langConfig.highlightTrailingSpaces, e.langConfig.showNewlineSymbols,
+        ];
+        if (this.drawn && view.every((value, i) => value === this.drawn[i])
+            && (!e.foldedLines.size || this.layout?.folded.every(row => e.foldedLines.has(row)))) {
+            return false;
+        }
+        this.drawn = view;
+        return true;
     }
 
     renderLoop(timestamp) {
+        if (this.frame === null) return;
         const deltaTime = timestamp - this.lastFrameTime;
         if (deltaTime > (1000 / this.targetFPS)) {
             this.lastFrameTime = timestamp - (deltaTime % (1000 / this.targetFPS));
-            this.render();
             this.updateCursorBlink(timestamp);
+            if (this.needsRedraw()) this.render();
         }
-        requestAnimationFrame(this.renderLoop.bind(this));
+        if (this.frame !== null) this.frame = requestAnimationFrame(this.drawFrame);
     }
 
     updateCursorBlink(timestamp) {
-        if (timestamp - this.lastBlinkTime > 500) {
+        if (this.editor.isFocused && timestamp - this.lastBlinkTime > 500) {
             this.editor.cursorBlinkState = !this.editor.cursorBlinkState;
             this.lastBlinkTime = timestamp;
         }
@@ -108,6 +162,12 @@ class EditorRenderer {
             ? this.editor.indexToRowCol(this.editor.cursor)
             : this.editor.utils.getPosFromIndex(this.editor.cursor, this.editor.lines);
 
+        // 折り畳み後の表示行番号から元の行を引く。上下端の一部が見える行も含める。
+        const rows = this.layout.rows;
+        const firstRow = Math.max(0, Math.floor((this.editor.scrollY - padding) / lineHeight));
+        const endRow = Math.min(rows ? rows.length : this.editor.lines.length,
+            Math.ceil((this.editor.scrollY + rect.height - padding) / lineHeight));
+
         // ========== ガター描画（水平スクロールなし、垂直のみ） ==========
         this.ctx.save();
         this.ctx.translate(0, -this.editor.scrollY);
@@ -115,11 +175,9 @@ class EditorRenderer {
         this.ctx.textBaseline = 'middle';
         this.ctx.font = `${this.editor.fontSize}px ${this.editor.fontFamily}`;
 
-        for (let i = 0; i < this.editor.lines.length; i++) {
+        for (let row = firstRow; row < endRow; row++) {
+            const i = rows ? rows[row] : row;
             const y = this.editor.lineYPositions[i];
-            if (y === -1 || y + lineHeight < this.editor.scrollY || y > this.editor.scrollY + rect.height) {
-                continue;
-            }
 
             const textY = y + lineHeight / 2;
 
@@ -150,12 +208,22 @@ class EditorRenderer {
 
         const lineStartX = padding + gutterWidth;
 
+        // 参照と対応記号は開始位置の順に並ぶ。描画位置も本文を前進するので、
+        // 通り過ぎた範囲は、次の文字や表示行で調べ直す必要がない。
+        const rangeCursor = ranges => {
+            let i = 0;
+            return index => {
+                while (i < ranges.length && ranges[i].endIndex <= index) i++;
+                return i < ranges.length && ranges[i].startIndex <= index;
+            };
+        };
+        const inOccurrence = rangeCursor(this.editor.highlightedOccurrences);
+        const inBracket = rangeCursor(this.editor.bracketHighlights);
+
         // 行ループ（可視行のみ）
-        for (let i = 0; i < this.editor.lines.length; i++) {
+        for (let row = firstRow; row < endRow; row++) {
+            const i = rows ? rows[row] : row;
             const y = this.editor.lineYPositions[i];
-            if (y === -1 || y + lineHeight < this.editor.scrollY || y > this.editor.scrollY + rect.height) {
-                continue;
-            }
 
             const textY = y + lineHeight / 2;
             const line = this.editor.lines[i];
@@ -171,17 +239,13 @@ class EditorRenderer {
             const isFolded = this.editor.foldedLines.has(i) && foldRange;
             const placeholder = isFolded ? ` ... (${foldRange.endLine - foldRange.startLine} lines)` : '';
 
-            // IME合成中は「表示用の行文字列」を差し込む（実テキストとは別）
-            let lineToDraw = isFolded ? line + placeholder : line;
-            let lineStartIndexOffset = 0;
-
-            if (this.editor.isComposing && cursorPos.row === i) {
-                const ccol = cursorPos.col;
-                const before = line.substring(0, ccol);
-                const after = line.substring(ccol);
-                lineStartIndexOffset = this.editor.compositionText.length;
-                lineToDraw = before + this.editor.compositionText + after;
-            }
+            // IME の未確定文字は表示列だけを消費する。入力中の文字に
+            // 後続の字句や診断を重ねず、確定済みの文字は元の位置で照合する。
+            const composition = this.editor.isComposing && cursorPos.row === i ? this.editor.compositionText : '';
+            const at = cursorPos.col;
+            const displayLength = line.length + composition.length;
+            const lineToDraw = (composition ? line.slice(0, at) + composition + line.slice(at) : line) + placeholder;
+            const sourceCol = col => col < at ? col : Math.max(at, col - composition.length);
 
             // カレント行ハイライト
             if (this.editor.isFocused && cursorPos.row === i) {
@@ -218,16 +282,16 @@ class EditorRenderer {
             // トークン（行ごとのセグメント）を取得
             const tokenSegments = (this.editor.tokensByLine && this.editor.tokensByLine[i]) ? this.editor.tokensByLine[i] : [];
             let tokenSegIdx = 0;
-            while (tokenSegIdx < tokenSegments.length && tokenSegments[tokenSegIdx].endCol <= startCol) {
+            while (tokenSegIdx < tokenSegments.length && tokenSegments[tokenSegIdx].endCol <= sourceCol(startCol)) {
                 tokenSegIdx++;
             }
 
             // 文字描画ループ（可視範囲のみ）
             let currentX = lineStartX + this.editor.utils.getXFromCol(lineToDraw, startCol);
 
-            for (let j = startCol; j < endCol; j++) {
+            for (let j = startCol; j < endCol;) {
                 // 折り畳みプレースホルダはまとめて描画して終了
-                if (isFolded && j >= line.length) {
+                if (isFolded && j >= displayLength) {
                     const placeholderWidth = this.editor.utils.measureText(placeholder);
                     this.ctx.fillStyle = this.editor.colors.tokenColors.comment;
                     this.ctx.fillRect(currentX, y, placeholderWidth, lineHeight);
@@ -236,29 +300,23 @@ class EditorRenderer {
                     break;
                 }
 
-                const char = lineToDraw[j];
+                const char = lineToDraw.codePointAt(j) > 0xffff ? lineToDraw.slice(j, j + 2) : lineToDraw[j];
                 const charWidth = this.editor.utils.getCharWidth(char);
+                const composing = j >= at && j < at + composition.length;
+                const col = sourceCol(j);
+                const charIndex = lineStartIndex + col;
 
-                // 文字インデックス（selectionやoccurrenceに使う）
-                const charIndex = lineStartIndex + lineStartIndexOffset + j;
-
-                // トークンの進行（jを前進させながらセグメントも前進）
-                while (tokenSegIdx < tokenSegments.length && j >= tokenSegments[tokenSegIdx].endCol) {
+                while (tokenSegIdx < tokenSegments.length && col >= tokenSegments[tokenSegIdx].endCol) {
                     tokenSegIdx++;
                 }
-                const tokenType = (tokenSegIdx < tokenSegments.length &&
-                    j >= tokenSegments[tokenSegIdx].startCol &&
-                    j < tokenSegments[tokenSegIdx].endCol)
-                    ? tokenSegments[tokenSegIdx].type
-                    : null;
+                const token = tokenSegments[tokenSegIdx];
+                const tokenType = !composing && token && col >= token.startCol ? token.type : null;
+                const inSelection = !composing && selection && charIndex >= selection.start && charIndex < selection.end;
+                const isCurrentChar = !composing && charIndex === this.editor.cursor && this.editor.cursorBlinkState && this.editor.isFocused;
+                const isOccurrence = !composing && inOccurrence(charIndex);
+                const isBracket = !composing && inBracket(charIndex);
+                const isTrailing = col >= lastNonSpaceIndex;
 
-                const inSelection = selection && charIndex >= selection.start && charIndex < selection.end;
-                const isCurrentChar = charIndex === this.editor.cursor && this.editor.cursorBlinkState && this.editor.isFocused;
-                const isOccurrence = this.editor.highlightedOccurrences.some(r => charIndex >= r.startIndex && charIndex < r.endIndex);
-                const isBracket = this.editor.bracketHighlights.some(r => charIndex >= r.startIndex && charIndex < r.endIndex);
-                const isTrailing = j >= lastNonSpaceIndex;
-
-                // 背景（優先度順）
                 if (inSelection) {
                     this.ctx.fillStyle = this.editor.colors.selection;
                     this.ctx.fillRect(currentX, y, charWidth, lineHeight);
@@ -320,11 +378,12 @@ class EditorRenderer {
                 }
 
                 currentX += charWidth;
+                j += char.length;
             }
 
             // 改行記号（可視範囲内なら描画）
             if (this.editor.langConfig.showNewlineSymbols && !isFolded) {
-                const newlineX = lineStartX + this.editor.utils.getXFromCol(line, line.length);
+                const newlineX = lineStartX + this.editor.utils.getXFromCol(lineToDraw, displayLength);
                 if (newlineX >= this.editor.scrollX + gutterWidth && newlineX <= this.editor.scrollX + rect.width) {
                     const newlineIndex = lineStartIndex + line.length;
                     const inSelection = selection && newlineIndex >= selection.start && newlineIndex < selection.end;
@@ -342,14 +401,14 @@ class EditorRenderer {
             const diagSegments = (this.editor.diagnosticsByLine && this.editor.diagnosticsByLine[i]) ? this.editor.diagnosticsByLine[i] : [];
             if (diagSegments.length > 0) {
                 for (const diag of diagSegments) {
-                    const s = Math.max(diag.startCol, startCol);
-                    const e = Math.min(diag.endCol, endCol);
+                    const s = Math.max(diag.startCol + (diag.startCol >= at ? composition.length : 0), startCol);
+                    const e = Math.min(diag.endCol + (diag.endCol > at ? composition.length : 0), endCol);
                     if (s >= e) {
                         continue;
                     }
 
-                    const diagX = lineStartX + this.editor.utils.getXFromCol(line, s);
-                    const diagW = this.editor.utils.measureTextRange(line, s, e);
+                    const diagX = lineStartX + this.editor.utils.getXFromCol(lineToDraw, s);
+                    const diagW = this.editor.utils.measureTextRange(lineToDraw, s, e);
 
                     this.ctx.strokeStyle = diag.severity === 'error'
                         ? this.editor.colors.diagnosticError

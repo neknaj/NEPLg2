@@ -182,7 +182,7 @@ async function runWebGuiVideoMemoryHostImportRegression() {
     assert.match(shellHandler, /presentGuiWebRuntimeVideoMemory\(\{/);
     assert.match(shellHandler, /resolveGuiVideoMemoryHostAck\(message\.ack, GUI_VIDEO_MEMORY_HOST_STATUS_OK\)/);
     assert.match(shellHandler, /guiVideoMemoryHostStatusFromRuntimeError/);
-    assert.match(shellHandler, /this\.guiRuntimeInputWindowIds\.add\(message\.windowId\)/);
+    assert.match(shellHandler, /this\.guiRuntimeInputWindowIds\.present\(message\.windowId, windowId =>\s*presentGuiWebRuntimeVideoMemory\(\{ windowId,/);
     assert.doesNotMatch(shellHandler, /handleGuiStdoutProtocolEvents|presentGuiWebRuntimeFrame|presentCommands|beginFrame/);
 
     const formalTimerHandler = extractClassSlice(

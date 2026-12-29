@@ -231,6 +231,30 @@ function runSurfaceRegression() {
     });
     assert.equal(documentEditor.languageProvider.replaceDocumentTextCallCount, 0);
 
+    // 正規化した同じ本文を、行の分割と解析の通知で共有する。
+    const linesEditor = Object.assign(Object.create(CanvasEditor.prototype), createMockEditor());
+    let normalizations = 0;
+    linesEditor.normalizeEditorText = text => {
+        normalizations++;
+        return CanvasEditor.prototype.normalizeEditorText.call(linesEditor, text);
+    };
+    linesEditor.updateLines = CanvasEditor.prototype.updateLines;
+    linesEditor.updateText = CanvasEditor.prototype.updateText;
+    const sent = [];
+    linesEditor.languageProvider.updateText = text => sent.push(text);
+    linesEditor.replaceDocument({ path: '/doc.nepl', text: '😀\r\nfoo\rbar' });
+    assert.equal(normalizations, 1);
+    assert.equal(linesEditor.languageProvider.lastDocument.text, '😀\nfoo\nbar');
+    assert.deepEqual(Array.from(linesEditor.lineStartIndices), [0, 3, 7]);
+    linesEditor.applyResolvedEditorState({ text: linesEditor.text, cursor: 2 });
+    assert.equal(normalizations, 1);
+    assert.equal(sent.length, 0);
+    linesEditor.applyResolvedEditorState({ text: '😀\r\nfoo\rbar!', cursor: 11 });
+    assert.equal(normalizations, 2);
+    assert.deepEqual(sent, ['😀\nfoo\nbar!']);
+    linesEditor.updateText('external\r\ninput');
+    assert.deepEqual(sent, ['😀\nfoo\nbar!', 'external\ninput']);
+
     const cacheEditor = createMockEditor();
     cacheEditor.tokens = [
         { startIndex: 0, endIndex: 4, type: 'keyword' },
@@ -265,6 +289,7 @@ function runSurfaceRegression() {
             'text edit still refreshes line caches and provider text',
             'setText uses full-document replace instead of incremental analysis',
             'replaceDocument forwards path text and editable state atomically',
+            'document and edit normalization happens once and is skipped for cursor movement',
             'render caches normalize overlapping token and diagnostic segments',
         ],
     };

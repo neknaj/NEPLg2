@@ -12,22 +12,24 @@
 //:
 //: [注意/ちゅうい]:
 //: - `--contract` は CI 向けの有限テストであり、Web host import の happy path は実行しません。
-//: - 通常実行は Web Playground の `nepl_gui_web` host import がある環境を想定します。
+//: - Web Playground ではウィンドウの閉鎖要求を受け取るまで画像を表示する。
+//: - `--once` を指定すると、画像の表示を要求した直後に描画領域を解放する。
 #entry main
 #indent 4
 #target std
 
 #import "alloc/io" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
-#import "platforms/gui/web" as *
+#import "core/str" as { eq }
+#import "platforms/gui/web/input" as { wait_for_close }
+#import "platforms/gui/web/surface" as *
 #import "std/env/cliarg" as *
-#import "std/gui" as *
-#import "std/stdio" as *
+#import "std/gui/window" as *
+#import "std/stdio/print" as *
 
 fn vm_rows_width %fn void i32 \void:
     8
@@ -166,8 +168,16 @@ fn vm_rows_publish_present_close %impure fn &GuiWebVideoMemorySurface impure fn 
                     let failed %Result unit GuiError Result::Err error
                     vm_rows_close_with_result surface failed
                 Result::Ok window:
-                    let present_result %Result unit GuiError gui_web_video_memory_present_surface window "NEPLg2 Video Memory Rows" surface
-                    vm_rows_close_with_result surface present_result
+                    match gui_web_video_memory_present_surface window "NEPLg2 Video Memory Rows" surface:
+                        Result::Err error:
+                            vm_rows_close_with_result surface Result::Err error
+                        Result::Ok _:
+                            if vm_rows_has_flag "--once":
+                                then:
+                                    vm_rows_close_with_result surface Result::Ok unit
+                                else:
+                                    let outcome %Result unit GuiError wait_for_close window
+                                    vm_rows_close_with_result surface outcome
 
 fn vm_rows_present_surface %impure fn &GuiWebVideoMemorySurface Result unit GuiError \surface:
     match gui_web_video_memory_acquire_write_frame surface:
@@ -197,7 +207,7 @@ fn vm_rows_contract_ok %fn void bool \void:
     let shape_ok %bool and height_ok slot_ok
     and size_ok shape_ok
 
-fn vm_rows_has_contract_flag_loop %impure fn i32 impure fn i32 bool \idx\count:
+fn vm_rows_has_flag_loop %impure fn i32 impure fn i32 impure fn str bool \idx\count\flag:
     if:
         ge idx count
         then:
@@ -206,18 +216,18 @@ fn vm_rows_has_contract_flag_loop %impure fn i32 impure fn i32 bool \idx\count:
             match cliarg_get idx:
                 Option::Some arg:
                     if:
-                        eq arg "--contract"
+                        eq arg flag
                         then:
                             true
                         else:
                             let next_idx %i32 add idx 1
-                            vm_rows_has_contract_flag_loop next_idx count
+                            vm_rows_has_flag_loop next_idx count flag
                 Option::None:
                     let next_idx %i32 add idx 1
-                    vm_rows_has_contract_flag_loop next_idx count
+                    vm_rows_has_flag_loop next_idx count flag
 
-fn vm_rows_has_contract_flag %impure fn void bool \void:
-    vm_rows_has_contract_flag_loop 1 cliarg_count
+fn vm_rows_has_flag %impure fn str bool \flag:
+    vm_rows_has_flag_loop 1 cliarg_count flag
 
 fn vm_rows_run_contract %impure fn void i32 \void:
     if:
@@ -231,7 +241,7 @@ fn vm_rows_run_contract %impure fn void i32 \void:
 
 fn main %impure fn void i32 \void:
     if:
-        vm_rows_has_contract_flag
+        vm_rows_has_flag "--contract"
         then:
             vm_rows_run_contract
         else:

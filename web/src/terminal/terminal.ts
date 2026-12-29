@@ -27,6 +27,8 @@ function styledLine(spans: Span[]): string {
     return spans.map(span => color(38, span.color) + color(48, span.bg) + span.text + reset).join('');
 }
 
+export type CommandOrigin = 'terminal' | 'run-button';
+
 export class PlaygroundTerminal {
     readonly shell: Shell;
     readonly screen: Terminal;
@@ -36,7 +38,8 @@ export class PlaygroundTerminal {
     private readonly observer: ResizeObserver;
     private opened = false;
     private disposed = false;
-    private executing = false;
+    private executing: CommandOrigin | null = null;
+    private nextRun?: string;
     private pendingResize: string[] | undefined;
 
     constructor(host: HTMLElement, options: ShellOptions & { vfs: VFS }) {
@@ -237,28 +240,42 @@ export class PlaygroundTerminal {
         }
     }
 
-    executeCommand(command: string) {
-        if (this.executing || this.disposed) return;
+    executeCommand(command: string, origin: CommandOrigin = 'terminal') {
+        if (this.disposed) return;
+        if (this.executing) {
+            if (origin !== 'run-button') return;
+            if (this.executing !== 'run-button') {
+                this.printWarning('A command is still running. Stop it before using Run.');
+                return;
+            }
+            // 旧プロセスが GUI、タイマー、標準入力を解放してから、最後の Run 要求だけを処理する。
+            this.nextRun = command;
+            this.shell.interrupt({ report: false });
+            return;
+        }
         this.edit(() => {
             this.line.take();
             this.line.insert(command);
         });
-        void this.submit();
+        void this.submit(origin);
     }
 
-    private async submit() {
+    private async submit(origin: CommandOrigin = 'terminal') {
         const command = this.line.take();
         this.emit((command ? eraseInput : '') + command + '\r\n');
         if (this.executing) {
             this.shell.handleStdin(command + '\n');
             return;
         }
-        this.executing = true;
+        this.executing = origin;
         try {
             await this.shell.executeLine(command);
         } finally {
-            this.executing = false;
+            this.executing = null;
             this.write(reset + '\x1b[?25h' + prompt);
+            const next = this.nextRun;
+            this.nextRun = undefined;
+            if (next && !this.disposed) this.executeCommand(next, 'run-button');
         }
     }
 

@@ -176,3 +176,15 @@ node benchmarks/compiler/browser.mts dist $entry $edited "$out/compiler"
 | `repeat` | 同じセッションで編集後の入力を再度処理する。 | 1 |
 
 全生成物を Chrome と転送先の Node.js で `WebAssembly.validate` に渡す。原文の生成物を初回の生成物と、編集後の生成物を独立した新規セッションで生成した参照値と全バイト照合する。生成した Wasm と各試行のキャッシュ統計を保存する。
+
+## Web エディタの解析と実行準備
+
+`trunk build --release --public-url /NEPLg2/` の後、リポジトリのルートで次のコマンドを実行する。
+
+```sh
+node benchmarks/compiler/editor.mts 3 gui_counter fib helloworld
+```
+
+[測定プログラム](compiler/editor.mts)は、同じコンパイラの汎用 API とエディタ用 API を各 3 回測定する。各組で呼び出し順を入れ替え、各 API を別の Node.js プロセスで実行する。初回と、同じセッションで文末にコメントを追記した直後を区別する。出力の JSON にはコンパイラ、入力、生成した Wasm のハッシュと、各段階の所要時間を記録する。入力、Wasm、字句、ハイライト、診断のいずれかが異なる場合は測定を中止する。
+
+`ms.total` は解析、Wasm の生成とモジュールへの変換、エディタの表示データの作成、`structuredClone` による複製の合計である。コンパイラの読み込み、Worker の待ち時間、画面描画、生成したプログラムの実行は含まない。

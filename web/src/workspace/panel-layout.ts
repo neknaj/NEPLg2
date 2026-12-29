@@ -26,6 +26,8 @@ export type WorkspaceNode = LeafPanelSnapshot | SplitNodeSnapshot;
 export interface WorkspaceSnapshot {
     root: WorkspaceNode;
     focusedLeafId: string | null;
+    selectedEditorId?: string;
+    selectedTerminalId?: string;
 }
 
 export interface NodeLocation {
@@ -171,10 +173,30 @@ export function normalizeWorkspaceSnapshot(snapshot: Partial<WorkspaceSnapshot> 
     const root = normalizeTree(snapshot.root) || createDefaultWorkspace().root;
     hydratePanelCounter(root);
     const requestedFocus = typeof snapshot.focusedLeafId === 'string' ? snapshot.focusedLeafId : null;
-    const focusedLeafId = requestedFocus && findNode(root, requestedFocus)
-        ? requestedFocus
-        : resolveDefaultFocusedLeafId(root);
-    return { root, focusedLeafId };
+    const restored = {
+        root,
+        focusedLeafId: requestedFocus,
+        selectedEditorId: snapshot.selectedEditorId,
+        selectedTerminalId: snapshot.selectedTerminalId,
+    };
+    syncPanelSelection(restored);
+    return restored;
+}
+
+// フォーカスは入力先を表す。実行対象のエディタと端末は、それぞれの選択を保持する。
+export function syncPanelSelection(snapshot: WorkspaceSnapshot): void {
+    const leaves = collectLeaves(snapshot.root);
+    const focused = leaves.find(leaf => leaf.id === snapshot.focusedLeafId);
+    const selected = (kind: 'editor' | 'terminal', previous?: string) => {
+        if (focused?.panelKind === kind) return focused.id;
+        return leaves.find(leaf => leaf.panelKind === kind && leaf.id === previous)?.id
+            ?? leaves.find(leaf => leaf.panelKind === kind)?.id;
+    };
+    snapshot.selectedEditorId = selected('editor', snapshot.selectedEditorId);
+    snapshot.selectedTerminalId = selected('terminal', snapshot.selectedTerminalId);
+    if (!focused) {
+        snapshot.focusedLeafId = snapshot.selectedEditorId ?? resolveDefaultFocusedLeafId(snapshot.root);
+    }
 }
 
 export function resolveDefaultFocusedLeafId(root: WorkspaceNode | null): string | null {
@@ -269,6 +291,8 @@ export function createDefaultWorkspace(): WorkspaceSnapshot {
     return {
         root: createSplit('h', explorer, createSplit('v', editor, terminal, 0.68), 0.24),
         focusedLeafId: editor.id,
+        selectedEditorId: editor.id,
+        selectedTerminalId: terminal.id,
     };
 }
 

@@ -119,6 +119,148 @@ async function checkCommandExit(page: Page) {
     assert.equal(results[2].phase, "runtime");
 }
 
+async function checkSplitSelection(page: Page) {
+    const result = await page.evaluate(async () => {
+        type Panel = { leafId: string };
+        type Command = (line: string) => void;
+        const manager = window.panelManager as {
+            getFocusedEditorRuntime(): Panel;
+            getFocusedTerminalRuntime(): Panel & { terminal: { executeCommand: Command } };
+            getActiveEditorTabPath(): string | null;
+            closePanel(id: string): void;
+            splitPanel(id: string, direction: "h"): void;
+            setFocusedLeaf(id: string): void;
+        } & typeof window.panelManager;
+        const run = document.querySelector<HTMLButtonElement>("#run-button")!;
+        const first = manager.getFocusedEditorRuntime();
+        const left = manager.getFocusedTerminalRuntime();
+        const original = manager.getActiveEditorTabPath();
+        manager.splitPanel(left.leafId, "h");
+        const right = manager.getFocusedTerminalRuntime();
+        manager.splitPanel(first.leafId, "h");
+        const second = manager.getFocusedEditorRuntime();
+        const commands: string[] = [];
+        const executeLeft = left.terminal.executeCommand;
+        const executeRight = right.terminal.executeCommand;
+        left.terminal.executeCommand = line => commands.push("left " + line);
+        right.terminal.executeCommand = line => commands.push("right " + line);
+        try {
+            // 二つのエディタに同じ文書が開かれていても、別パネルの実行へ引き継がない。
+            const samePath = manager.getActiveEditorTabPath() === original;
+            run.click();
+            manager.setFocusedLeaf(first.leafId);
+            await Promise.resolve();
+            manager.setFocusedLeaf(second.leafId);
+            run.click();
+            manager.setFocusedLeaf(left.leafId);
+            await Promise.resolve();
+            manager.setFocusedLeaf(right.leafId);
+            manager.setFocusedLeaf(second.leafId);
+            run.click();
+            await Promise.resolve();
+            const keptEditor = manager.getFocusedEditorRuntime() === second;
+            const keptTerminal = manager.getFocusedTerminalRuntime() === right;
+            run.click();
+            await Promise.resolve();
+            return { samePath, distinct: first !== second && left !== right, original, commands, keptEditor, keptTerminal };
+        } finally {
+            left.terminal.executeCommand = executeLeft;
+            right.terminal.executeCommand = executeRight;
+            manager.closePanel(right.leafId);
+            manager.closePanel(second.leafId);
+            manager.setFocusedLeaf(first.leafId);
+        }
+    });
+    assert.ok(result.original);
+    assert.ok(result.samePath && result.distinct && result.keptEditor && result.keptTerminal);
+    assert.deepEqual(result.commands, Array(2).fill("right neplg2 run -i " + result.original));
+}
+
+async function checkRunReplacement(page: Page) {
+    // 同じタスクで Stop を押し、フォント取得の継続処理からの実行を禁止する。
+    const before = await terminalText(page);
+    await page.evaluate(() => {
+        document.querySelector<HTMLButtonElement>("#run-button")!.click();
+        document.querySelector<HTMLButtonElement>("#stop-button")!.click();
+    });
+    assert.equal(await terminalText(page), before);
+    const probe = await page.evaluateHandle(() => {
+        const manager = window.panelManager;
+        const { vfs } = manager.getFocusedTerminalRuntime().terminal.shell;
+        const button = document.querySelector<HTMLButtonElement>("#run-button")!;
+        const post = Worker.prototype.postMessage;
+        const terminate = Worker.prototype.terminate;
+        const prefix = "/work/switch_";
+        const events: string[] = [];
+        let analyzing: Worker | undefined;
+        let running: Worker | undefined;
+        let exit: number | undefined;
+        Worker.prototype.terminate = function() {
+            if (this === analyzing) events.push("stop analysis");
+            if (this === running) events.push("stop execution");
+            terminate.call(this);
+        };
+        Worker.prototype.postMessage = function(message: any, ...extra: any[]) {
+            if (message.type === "analyze" && message.path?.startsWith(prefix)) {
+                events.push("analyze " + message.path);
+                // 最初の文書の解析応答を保留し、端末での待機中に次の文書を開く。
+                if (message.path === prefix + "1.nepl") {
+                    analyzing = this;
+                    return;
+                }
+            } else if (message.type === "execute-neplg2") {
+                events.push("compile " + message.entryPath);
+            } else if (message.type === "run-wasm") {
+                events.push(message.bin instanceof WebAssembly.Module ? "prepared" : "bytes");
+                // 二つ目の文書は、終了を通知しない常駐プログラムと同じ状態にする。
+                if (!running) {
+                    running = this;
+                    return;
+                }
+                this.addEventListener("message", ({ data }) => {
+                    if (data.type === "exit") exit = data.code;
+                });
+            }
+            return Reflect.apply(post, this, [message, ...extra]);
+        };
+        return {
+            run(n: number) {
+                const path = prefix + n + ".nepl";
+                vfs.writeFile(path, "#entry main\n#target std\n#no_prelude\nfn main %fn void i32 \\void: " + n + "\n");
+                manager.openFileInFocusedEditor(path);
+                button.click();
+            },
+            waiting: () => !!analyzing,
+            executing: () => !!running,
+            finished: () => exit !== undefined,
+            result: () => ({ events, exit }),
+            restore() {
+                Worker.prototype.postMessage = post;
+                Worker.prototype.terminate = terminate;
+            },
+        };
+    });
+    try {
+        await probe.evaluate(p => p.run(1));
+        await page.waitForFunction(p => p.waiting(), probe);
+        assert.match(await terminalText(page), /Preparing Wasm with the editor/);
+        await probe.evaluate(p => p.run(2));
+        await page.waitForFunction(p => p.executing(), probe);
+        await probe.evaluate(p => p.run(3));
+        await page.waitForFunction(p => p.finished(), probe);
+        const { events, exit } = await probe.evaluate(p => p.result());
+        assert.equal(exit, 3);
+        assert.deepEqual(events, [
+            "analyze /work/switch_1.nepl", "stop analysis",
+            "analyze /work/switch_2.nepl", "prepared", "stop execution",
+            "analyze /work/switch_3.nepl", "prepared",
+        ]);
+    } finally {
+        await probe.evaluate(p => p.restore());
+        await probe.dispose();
+    }
+}
+
 async function checkPreparedRun(page: Page, t: import("node:test").TestContext) {
     await page.setViewportSize({ width: 1340, height: 900 });
     const entry = (n: number) => String.raw`#entry main
@@ -316,7 +458,27 @@ async function checkGui(page: Page) {
         const minimized = frame.classList.contains("is-minimized");
         document.querySelector<HTMLButtonElement>(".gui-window-dock-item")!.click();
         const restored = !frame.classList.contains("is-minimized");
-        runtime.closeGuiWebRuntimeHostFrameWindow({ windowId: 7 });
+        const input = await load("input-bridge");
+        function requestClose(element: HTMLElement, windowId: number) {
+            const requested: number[] = [];
+            const listener = {
+                kind: "gui-input-listener",
+                onInputEvent(event: { kind: string; windowKind?: string; windowId: number }) {
+                    if (event.kind === "window" && event.windowKind === "close-requested") requested.push(event.windowId);
+                },
+            };
+            input.registerGuiWebInputEventListener(listener);
+            try {
+                element.querySelector<HTMLButtonElement>('[title="Close GUI window"]')!.click();
+                const removed = !element.isConnected;
+                // Worker の終了処理が同じウィンドウを解放しても閉鎖要求は再送しない。
+                const cleanup = runtime.closeGuiWebRuntimeHostFrameWindow({ windowId });
+                return { requested, removed, cleanup: cleanup.kind };
+            } finally {
+                input.unregisterGuiWebInputEventListener(listener);
+            }
+        }
+        const frameClose = requestClose(frame, 7);
 
         const video = await load("video-memory-surface");
         const surface = video.createGuiVideoMemorySurface(2, 1, 2).value;
@@ -334,11 +496,13 @@ async function checkGui(page: Page) {
         const canvas = document.querySelector<HTMLCanvasElement>(".gui-floating-window canvas")!;
         document.querySelector<HTMLElement>(".gui-window-titlebar")!.dispatchEvent(new MouseEvent("dblclick"));
         const rgba = Array.from(canvas.getContext("2d")!.getImageData(0, 0, 2, 1).data);
-        runtime.closeGuiWebRuntimeHostFrameWindow({ windowId: 8 });
-        return { size: [rect.width, rect.height], stable, minimized, restored, rgba };
+        const videoClose = requestClose(canvas.closest<HTMLElement>(".gui-floating-window")!, 8);
+        return { size: [rect.width, rect.height], stable, minimized, restored, rgba, frameClose, videoClose };
     });
     assert.deepEqual(result, {
         size: [220, 142], stable: true, minimized: true, restored: true,
+        frameClose: { requested: [7], removed: true, cleanup: "ok" },
+        videoClose: { requested: [8], removed: true, cleanup: "ok" },
         rgba: [255, 0, 0, 255, 0, 0, 255, 255],
     });
 }
@@ -607,6 +771,8 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     await t.test("WASI exit status is distinct from a trap", () => checkCommandExit(page));
     await t.test("output and cursor match tmux", () => compareTerminal(page));
     await t.test("Run reuses a prepared unsaved edit and rejects stale code", t => checkPreparedRun(page, t));
+    await t.test("Run cancels stale preparation and replaces a running program", () => checkRunReplacement(page));
     await t.test("overload diagnostics include the failing argument, declaration and help", () => checkOverloadDiagnostic(page));
+    await t.test("Run preserves the selected editor and terminal across split panels", () => checkSplitSelection(page));
     assert.deepEqual(errors, []);
 });

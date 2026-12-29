@@ -23,13 +23,15 @@ class NEPLg2LanguageProvider {
         this.currentStructuralWorkerRequestId = null;
         this.pendingTimer = null;
         this.pendingIdleCallback = null;
+        this.cancelPreparation = null;
         this.pendingStructuralTimer = null;
         this.pendingStructuralIdleCallback = null;
         this.analyzeDelayMs = 80;
         this.structuralAnalyzeDelayMs = 220;
         this.lastUpdatePayload = null;
+        this.preview = null;
         this.lastAnalyzedText = '';
-        this.definitionById = new Map();
+        this.analysisQueries = null;
         this.keywordCompletions = [
             'fn', 'impure', 'pub', 'let', 'mut', 'set',
             'if', 'cond', 'then', 'else', 'while', 'do', 'match',
@@ -55,7 +57,18 @@ class NEPLg2LanguageProvider {
         this._publishEmptyPayload();
     }
 
+    dispose() {
+        this.analysisVersion++;
+        this._cancelPendingAnalysis();
+        this.analysisWorker?.terminate();
+        this.analysisWorker = null;
+        this.updateCallback = () => {};
+        this._clearAnalysisState();
+    }
+
     _cancelPendingAnalysis() {
+        this.cancelPreparation?.();
+        this.cancelPreparation = null;
         if (this.pendingTimer != null) {
             clearTimeout(this.pendingTimer);
             this.pendingTimer = null;
@@ -90,6 +103,7 @@ class NEPLg2LanguageProvider {
             return;
         }
         const error = new Error(reason || 'analysis cancelled');
+        error.name = 'AbortError';
         for (const request of this.analysisWorkerRequests.values()) {
             request.reject(error);
         }
@@ -107,6 +121,11 @@ class NEPLg2LanguageProvider {
         if (immediate) {
             this._analyzeAndPublish(version);
             return;
+        }
+        if (this.vfs && this.path?.endsWith('.nepl') && this._canUseAnalysisWorker()) {
+            this.cancelPreparation = this.options.schedulePreparation?.(this.vfs, this.path, this.text, () => {
+                if (version === this.analysisVersion) this._scheduleAnalysis(true);
+            });
         }
         this.pendingTimer = setTimeout(() => {
             this.pendingTimer = null;
@@ -136,7 +155,8 @@ class NEPLg2LanguageProvider {
             : this.path;
         this.documentVersion += 1;
         this.text = nextText;
-        if (this.lastUpdatePayload) {
+        this.analysisQueries = null;
+        if (!this._publishPreview(previousText, { sourceDocumentVersion, sourcePath }) && this.lastUpdatePayload) {
             const provisionalPayload = this._buildIncrementalPayload(previousText, this.text, this.lastUpdatePayload);
             if (provisionalPayload) {
                 const payload = this._decoratePayload(this._stripSemanticDerivedPayload(provisionalPayload), 'provisional', {
@@ -171,8 +191,22 @@ class NEPLg2LanguageProvider {
         this.path = nextPath;
         this.text = nextText;
         this._clearAnalysisState();
-        this._publishEmptyPayload();
+        if (!this._publishPreview()) this._publishEmptyPayload();
         this._scheduleAnalysis(false);
+    }
+
+    // 解析用 Worker の起動や実行準備を待たず、現行の本文の字句を通知する。
+    _publishPreview(previousText = undefined, options = {}) {
+        const bridge = this._analysisBridge();
+        if (typeof bridge.previewTokens !== 'function') return false;
+        this.preview = bridge.previewTokens(this.text, previousText, this.preview);
+        const payload = this._decoratePayload(this._stripSemanticDerivedPayload({
+            tokens: this.preview,
+            config: { highlightWhitespace: false, highlightIndent: true },
+        }), 'provisional', options);
+        this.lastUpdatePayload = payload;
+        this.updateCallback(payload);
+        return true;
     }
 
     _clearAnalysisState() {
@@ -180,8 +214,9 @@ class NEPLg2LanguageProvider {
         this.parse = null;
         this.resolve = null;
         this.semantics = null;
-        this.definitionById.clear();
+        this.analysisQueries = null;
         this.lastUpdatePayload = null;
+        this.preview = null;
         this.lastAnalyzedText = '';
     }
 
@@ -207,8 +242,12 @@ class NEPLg2LanguageProvider {
         if (!payload) {
             return null;
         }
+        const tokens = freshness === 'fresh' && this.preview
+            ? this._analysisBridge().overlayTokens(this.preview, payload.tokens || [])
+            : payload.tokens;
         return {
             ...payload,
+            tokens,
             analysis: this._analysisMetadata(freshness, options),
         };
     }
@@ -278,12 +317,17 @@ class NEPLg2LanguageProvider {
             return this.analysisWorker;
         }
         const worker = new Worker('dist_ts/language/neplg2/neplg2-analysis-worker.js', { type: 'module' });
-        worker.onmessage = (event) => this._handleAnalysisWorkerMessage(event.data || {});
-        worker.onerror = (event) => {
-            const message = event?.message || 'analysis worker failed';
+        worker.onmessage = (event) => {
+            if (this.analysisWorker === worker) this._handleAnalysisWorkerMessage(event.data || {});
+        };
+        const failed = (message) => {
+            if (this.analysisWorker !== worker) return;
             this._rejectAnalysisWorkerRequests(new Error(message));
             this.analysisWorker = null;
+            worker.terminate();
         };
+        worker.onerror = (event) => failed(event?.message || 'analysis worker failed');
+        worker.onmessageerror = () => failed('could not receive the analysis result');
         this.analysisWorker = worker;
         return this.analysisWorker;
     }
@@ -325,10 +369,15 @@ class NEPLg2LanguageProvider {
         };
         const promise = new Promise((resolve, reject) => {
             this.analysisWorkerRequests.set(requestId, { resolve, reject });
+            try {
+                worker.postMessage(request);
+            } catch (error) {
+                this.analysisWorkerRequests.delete(requestId);
+                reject(error);
+            }
         });
-        worker.postMessage(request);
         if (this.vfs && message.type === 'analyze') {
-            this.options.trackPreparation?.(this.vfs, request, promise);
+            this.cancelPreparation = this.options.trackPreparation?.(this.vfs, request, promise);
         }
         return { requestId, promise };
     }
@@ -393,6 +442,9 @@ class NEPLg2LanguageProvider {
     }
 
     _analyzeAndPublish(version) {
+        if (version !== this.analysisVersion) return;
+        this.cancelPreparation?.();
+        this.cancelPreparation = null;
         const analysisDocumentVersion = this.documentVersion;
         const analysisPath = this.path;
         const analysisText = this.text;
@@ -427,8 +479,7 @@ class NEPLg2LanguageProvider {
             this.parse = message.parse || null;
             this.resolve = message.resolve || null;
             this.semantics = message.semantics || null;
-            const defs = Array.isArray(this.resolve?.definitions) ? this.resolve.definitions : [];
-            this.definitionById = new Map(defs.map((d) => [d.id, d]));
+            this.analysisQueries = null;
             const payload = this._decoratePayload(message.payload || this._analysisBridge().buildEditorUpdatePayloadFromAnalysis(analysisText, this._analysisSnapshot(analysisPath)), 'fresh', {
                 sourceDocumentVersion: analysisDocumentVersion,
                 sourcePath: analysisPath,
@@ -451,7 +502,7 @@ class NEPLg2LanguageProvider {
         this.parse = null;
         this.resolve = null;
         this.semantics = null;
-        this.definitionById.clear();
+        this.analysisQueries = null;
         const bridge = this._analysisBridge();
         const payloadBase = bridge.buildEditorUpdatePayloadFromAnalysis(text, this._analysisSnapshot(path));
         const payload = this._decoratePayload({
@@ -478,7 +529,7 @@ class NEPLg2LanguageProvider {
             this.parse = null;
             this.resolve = null;
             this.semantics = null;
-            this.definitionById.clear();
+            this.analysisQueries = null;
             const bridge = this._analysisBridge();
             if (!this._isCurrentAnalysisInput(version, analysisDocumentVersion, analysisPath, analysisText)) {
                 return;
@@ -528,8 +579,7 @@ class NEPLg2LanguageProvider {
             return;
         }
 
-        const defs = Array.isArray(this.resolve?.definitions) ? this.resolve.definitions : [];
-        this.definitionById = new Map(defs.map((d) => [d.id, d]));
+        this.analysisQueries = null;
         const bridge = this._analysisBridge();
         const payloadBase = bridge.buildEditorUpdatePayloadFromAnalysis(analysisText, this._analysisSnapshot(analysisPath));
         const payload = this._decoratePayload({
@@ -557,13 +607,7 @@ class NEPLg2LanguageProvider {
                 return;
             }
             if (this._ensureStructuralParse()) {
-                const bridge = this._analysisBridge();
-                const payload = this._decoratePayload(bridge.buildEditorUpdatePayloadFromAnalysis(text, this._analysisSnapshot(path)), 'fresh', {
-                    sourceDocumentVersion: documentVersion,
-                    sourcePath: path,
-                });
-                this.lastUpdatePayload = payload;
-                this.updateCallback(payload);
+                this._publishStructuralPayload(text, documentVersion, path);
             }
         };
         this.pendingStructuralTimer = setTimeout(() => {
@@ -613,6 +657,15 @@ class NEPLg2LanguageProvider {
 
     _publishStructuralPayload(text, documentVersion, path) {
         const bridge = this._analysisBridge();
+        // 構文木の到着時も、同じ版の字句、型、診断をそのまま使う。
+        if (this._hasFreshAnalysis() && typeof bridge.foldingRangesFromParse === 'function') {
+            this.lastUpdatePayload = {
+                ...this.lastUpdatePayload,
+                foldingRanges: bridge.foldingRangesFromParse(this.parse),
+            };
+            this.updateCallback(this.lastUpdatePayload);
+            return;
+        }
         const payload = this._decoratePayload(bridge.buildEditorUpdatePayloadFromAnalysis(text, this._analysisSnapshot(path)), 'fresh', {
             sourceDocumentVersion: documentVersion,
             sourcePath: path,
@@ -643,28 +696,35 @@ class NEPLg2LanguageProvider {
         }
     }
 
+    _query(method, index) {
+        const bridge = this._analysisBridge();
+        if (typeof bridge.createAnalysisQueries !== 'function') {
+            return bridge[method + 'FromAnalysis'](this.text, this._analysisSnapshot(), index);
+        }
+        this.analysisQueries ??= bridge.createAnalysisQueries(this.text, this._analysisSnapshot());
+        this.analysisQueries.setParse(this.parse);
+        return this.analysisQueries[method](index);
+    }
+
     getTokenInsight(index) {
         if (!this._hasFreshAnalysis()) {
             return null;
         }
-        const bridge = this._analysisBridge();
-        return bridge.getTokenInsightFromAnalysis(this.text, this._analysisSnapshot(), index);
+        return this._query('getTokenInsight', index);
     }
 
     async getHoverInfo(index) {
         if (!this._hasFreshAnalysis()) {
             return null;
         }
-        const bridge = this._analysisBridge();
-        return bridge.getHoverInfoFromAnalysis(this.text, this._analysisSnapshot(), index);
+        return this._query('getHoverInfo', index);
     }
 
     async getDefinitionLocation(index) {
         if (!this._hasFreshAnalysis()) {
             return null;
         }
-        const bridge = this._analysisBridge();
-        return bridge.getDefinitionLocationFromAnalysis(this.text, this._analysisSnapshot(), index);
+        return this._query('getDefinitionLocation', index);
     }
 
     async getDefinitionCandidates(index) {
@@ -676,8 +736,7 @@ class NEPLg2LanguageProvider {
         if (!this._hasFreshAnalysis()) {
             return [];
         }
-        const bridge = this._analysisBridge();
-        return bridge.getOccurrencesFromAnalysis(this.text, this._analysisSnapshot(), index);
+        return this._query('getOccurrences', index);
     }
 
     _wordAt(index) {
@@ -696,11 +755,14 @@ class NEPLg2LanguageProvider {
             let i = Math.max(0, index - 1);
             while (i > 0 && /\s/.test(s[i])) i--;
             while (i > 0 && /[A-Za-z0-9_]/.test(s[i - 1])) i--;
+            if (s.codePointAt(i - 1) > 0xffff) i--;
             return { targetIndex: i };
         }
         let i = Math.min(s.length, index);
         while (i < s.length && /[A-Za-z0-9_]/.test(s[i])) i++;
         while (i < s.length && /\s/.test(s[i])) i++;
+        // 空白と識別子以外の文字でも、次の文字境界まで進む。
+        if (i === index && i < s.length) i += s.codePointAt(i) > 0xffff ? 2 : 1;
         return { targetIndex: i };
     }
 

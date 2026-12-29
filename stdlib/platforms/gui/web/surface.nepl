@@ -34,7 +34,8 @@
 #import "core/mem/internal" as mem_internal
 #import "core/result" as *
 #import "core/traits/copy" as *
-#import "std/gui" as *
+#import "std/gui/surface" as *
+#import "std/gui/window" as *
 
 #extern "nepl_gui_web" "video_memory_create_surface" fn gui_web_video_memory_create_surface_raw %impure fn i32 impure fn i32 impure fn i32 i32
 #extern "nepl_gui_web" "video_memory_acquire_write_slot" fn gui_web_video_memory_acquire_write_slot_raw %impure fn i32 i32

@@ -1,7 +1,20 @@
 import type { CoreEditorCommand, CoreEditorRuntimeState } from './types.js';
-import { createEditorRuntimeState, createHistoryEntry, normalizeRuntimeState } from './state.js';
+import { clampIndex, createEditorRuntimeState, createHistoryEntry, normalizeRuntimeState } from './state.js';
 
 const MAX_HISTORY = 100;
+
+function nextCharacter(text: string, start: number): number {
+    if (start >= text.length) return text.length;
+    return start + ((text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1);
+}
+
+// 上書きでは入力した Unicode スカラー値の個数だけ元の本文を進める。
+function overwriteEnd(text: string, cursor: number, inserted: string): number {
+    for (let i = 0; i < inserted.length && cursor < text.length; i = nextCharacter(inserted, i)) {
+        cursor = nextCharacter(text, cursor);
+    }
+    return cursor;
+}
 
 function normalizeRange(selectionStart: number, selectionEnd: number): { start: number; end: number } {
     return {
@@ -126,7 +139,7 @@ export function reduceEditorCommand(
                 return replaceSelectedText(nextState, command.text);
             }
             if (nextState.isOverwriteMode && nextState.cursor < nextState.text.length && command.text !== '\n') {
-                const end = nextState.cursor + command.text.length;
+                const end = overwriteEnd(nextState.text, nextState.cursor, command.text);
                 const nextText = nextState.text.slice(0, nextState.cursor) + command.text + nextState.text.slice(end);
                 const nextCursor = nextState.cursor + command.text.length;
                 return normalizeRuntimeState({
@@ -158,7 +171,7 @@ export function reduceEditorCommand(
                 return state;
             }
             const nextState = pushUndoState(state);
-            const removeIndex = nextState.cursor - 1;
+            const removeIndex = clampIndex(nextState.text, nextState.cursor - 1);
             const nextText = nextState.text.slice(0, removeIndex) + nextState.text.slice(nextState.cursor);
             return normalizeRuntimeState({
                 ...nextState,
@@ -178,7 +191,8 @@ export function reduceEditorCommand(
                 return state;
             }
             const nextState = pushUndoState(state);
-            const nextText = nextState.text.slice(0, nextState.cursor) + nextState.text.slice(nextState.cursor + 1);
+            const end = nextCharacter(nextState.text, nextState.cursor);
+            const nextText = nextState.text.slice(0, nextState.cursor) + nextState.text.slice(end);
             return normalizeRuntimeState({
                 ...nextState,
                 text: nextText,
@@ -196,9 +210,9 @@ export function reduceEditorCommand(
             }
             let nextCursor = state.cursor;
             if (command.direction === 'left') {
-                nextCursor = Math.max(0, state.cursor - 1);
+                nextCursor = clampIndex(state.text, state.cursor - 1);
             } else {
-                nextCursor = Math.min(state.text.length, state.cursor + 1);
+                nextCursor = nextCharacter(state.text, state.cursor);
             }
             if (command.extendSelection) {
                 return normalizeRuntimeState({

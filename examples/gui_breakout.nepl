@@ -16,17 +16,21 @@
 #target std
 
 #import "alloc/gui/app" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web" as *
+#import "platforms/gui/web/input" as *
+#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
-#import "std/stdio" as *
+#import "std/stdio/print" as *
+
+fn main_window %fn void i32 \void:
+    13
 
 //: BreakoutDirection: ball velocity の 1 軸方向
 //:
@@ -130,9 +134,6 @@ fn breakout_animation_timer_id %fn void i32 \void:
 
 fn breakout_animation_interval_ms %fn void i32 \void:
     33
-
-fn breakout_idle_wait_ms %fn void i32 \void:
-    60000
 
 fn breakout_action_raw %fn ActionId i32 \action:
     action_id_value action
@@ -476,10 +477,10 @@ fn breakout_timer_interval_for_model %fn &BreakoutModel i32 \model:
 
 fn breakout_present_timer %impure fn BreakoutModel Result unit GuiError \model:
     let interval_ms %i32 breakout_timer_interval_for_model &model
-    gui_web_stdout_animation_timer 13 breakout_animation_timer_id interval_ms
+    gui_web_stdout_animation_timer main_window breakout_animation_timer_id interval_ms
 
 fn breakout_present_frame %impure fn BreakoutModel Result unit GuiError \model:
-    match gui_web_stdout_frame_begin 13 494 420 "NEPLg2 Breakout":
+    match gui_web_stdout_frame_begin main_window 494 420 "NEPLg2 Breakout":
         Result::Ok _:
             let background %GuiRect gui_rect_new 0 0 494 420
             match gui_web_stdout_fill_rect background breakout_color_background:
@@ -563,7 +564,7 @@ fn breakout_event_loop %impure fn BreakoutModel unit \initial_model:
     let mut running %bool true
     while running:
         do:
-            match gui_web_wait_event_result breakout_idle_wait_ms:
+            match next_window_event main_window:
                 Result::Ok event_result:
                     match event_result:
                         Option::Some web_event:
@@ -575,7 +576,7 @@ fn breakout_event_loop %impure fn BreakoutModel unit \initial_model:
                                     println "breakout gui protocol error";
                                     set running false
                         Option::None:
-                            unit
+                            set running false
                 Result::Err _:
                     println "breakout gui input unsupported";
                     set running false

@@ -18,17 +18,21 @@
 #target std
 
 #import "alloc/gui/app" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web" as *
+#import "platforms/gui/web/input" as *
+#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
-#import "std/stdio" as *
+#import "std/stdio/print" as *
+
+fn main_window %fn void i32 \void:
+    12
 
 //: PaintColor: palette で選択できる色
 //:
@@ -472,7 +476,7 @@ fn paint_present_controls %impure fn PaintModel Result unit GuiError \model:
             Result::Err error
 
 fn paint_present_frame %impure fn PaintModel Result unit GuiError \model:
-    match gui_web_stdout_frame_begin 12 756 464 "NEPLg2 Paint":
+    match gui_web_stdout_frame_begin main_window 756 464 "NEPLg2 Paint":
         Result::Ok _:
             let background %GuiRect gui_rect_new 0 0 756 464
             match gui_web_stdout_fill_rect background paint_color_background:
@@ -544,7 +548,7 @@ fn paint_event_loop %impure fn PaintModel unit \initial_model:
     let mut running %bool true
     while running:
         do:
-            match gui_web_wait_event_result 60000:
+            match next_window_event main_window:
                 Result::Ok event_result:
                     match event_result:
                         Option::Some web_event:
@@ -566,7 +570,7 @@ fn paint_event_loop %impure fn PaintModel unit \initial_model:
                                             println "paint gui protocol error";
                                             set running false
                         Option::None:
-                            unit
+                            set running false
                 Result::Err _:
                     println "paint gui input unsupported";
                     set running false

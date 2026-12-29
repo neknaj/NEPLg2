@@ -18,17 +18,21 @@
 #target std
 
 #import "alloc/gui/app" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web" as *
+#import "platforms/gui/web/input" as *
+#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
-#import "std/stdio" as *
+#import "std/stdio/print" as *
+
+fn main_window %fn void i32 \void:
+    10
 
 //: CalculatorOp: 電卓が保留できる二項演算
 //:
@@ -517,7 +521,7 @@ fn calculator_present_display %impure fn CalculatorModel Result unit GuiError \m
             Result::Err error
 
 fn calculator_present_frame %impure fn CalculatorModel Result unit GuiError \model:
-    match gui_web_stdout_frame_begin 10 314 338 "NEPLg2 Calculator":
+    match gui_web_stdout_frame_begin main_window 314 338 "NEPLg2 Calculator":
         Result::Ok _:
             let background %GuiRect gui_rect_new 0 0 314 338
             match gui_web_stdout_fill_rect background calculator_color_background:
@@ -589,7 +593,7 @@ fn calculator_event_loop %impure fn CalculatorModel unit \initial_model:
     let mut running %bool true
     while running:
         do:
-            match gui_web_wait_event_result 60000:
+            match next_window_event main_window:
                 Result::Ok event_result:
                     match event_result:
                         Option::Some web_event:
@@ -601,7 +605,7 @@ fn calculator_event_loop %impure fn CalculatorModel unit \initial_model:
                                     println "calculator gui protocol error";
                                     set running false
                         Option::None:
-                            unit
+                            set running false
                 Result::Err _:
                     println "calculator gui input unsupported";
                     set running false

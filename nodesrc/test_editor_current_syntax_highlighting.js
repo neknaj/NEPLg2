@@ -513,6 +513,8 @@ async function main() {
         );
     }
 
+    await require("./test_editor_highlight_updates.js")(bridge);
+    await require("./test_editor_cursor_analysis.js")();
     console.log("editor current syntax highlighting regression passed");
 }
 

@@ -25,7 +25,7 @@
 #import "core/mem" as *
 #import "core/mem/internal" as mem_internal
 #import "core/result" as *
-#import "std/gui" as *
+#import "std/gui/font_resource" as *
 
 #extern "nepl_gui_web" "font_resource_byte_len" fn gui_web_font_resource_byte_len_raw %impure fn i32 impure fn i32 impure fn i32 i32
 #extern "nepl_gui_web" "font_resource_read_bytes" fn gui_web_font_resource_read_bytes_raw %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32

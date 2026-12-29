@@ -7,7 +7,7 @@
 //: [目的/もくてき]:
 //: - button が closure ではなく `ActionId` を持つ設計を実行例として示します。
 //: - `GuiEvent::Action` を `update` で受け取り、model と `GuiEffect` を data として返します。
-//: - Web backend の input host queue を `gui_web_wait_action` で読み、NEPL 側で状態更新と再描画を行います。
+//: - `next_window_event` でウィンドウの入力を受け取り、ボタンの操作で値を更新して再描画する。
 //: - button rect は `ActionId` 付き hit target として出力し、Web backend の input event bridge が click を action event として渡せるようにします。
 //:
 //: [実装/じっそう]:
@@ -23,17 +23,21 @@
 #target std
 
 #import "alloc/gui/app" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web" as *
+#import "platforms/gui/web/input" as *
+#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
-#import "std/stdio" as *
+#import "std/stdio/print" as *
+
+fn main_window %fn void i32 \void:
+    3
 
 struct CounterModel:
     value %i32
@@ -214,7 +218,7 @@ fn counter_present_frame %impure fn CounterModel Result unit GuiError \model:
     let value_rect %GuiRect gui_rect_new 18 20 184 50
     let button_rect %GuiRect gui_rect_new 18 88 184 34
     let value_origin %GuiPoint gui_point_new 110 36
-    match gui_web_stdout_frame_begin 3 220 142 "NEPLg2 Counter":
+    match gui_web_stdout_frame_begin main_window 220 142 "NEPLg2 Counter":
         Result::Ok _:
             match counter_present_panel_rect panel_rect value_rect button_rect value_origin counter_color_background counter_color_panel counter_color_button counter_color_text value:
                 Result::Ok _:
@@ -261,21 +265,25 @@ fn counter_event_loop %impure fn CounterModel unit \initial_model:
     let mut running %bool true
     while running:
         do:
-            match gui_web_wait_action_result 60000:
-                Result::Ok action_result:
-                    match action_result:
-                        Option::Some action:
-                            let event %GuiEvent gui_event_action action
-                            let update %Update CounterModel counter_update model event
-                            let next_model %CounterModel *field::get_ref &update "model"
-                            match counter_present_frame next_model:
-                                Result::Ok _:
-                                    set model next_model
-                                Result::Err _:
-                                    println "counter gui protocol error";
-                                    set running false
+            match next_window_event main_window:
+                Result::Ok input:
+                    match input:
                         Option::None:
-                            unit
+                            set running false
+                        Option::Some web_event:
+                            match gui_web_event_action &web_event:
+                                Option::None:
+                                    unit
+                                Option::Some action:
+                                    let event %GuiEvent gui_event_action action
+                                    let update %Update CounterModel counter_update model event
+                                    let next_model %CounterModel *field::get_ref &update "model"
+                                    match counter_present_frame next_model:
+                                        Result::Ok _:
+                                            set model next_model
+                                        Result::Err _:
+                                            println "counter gui protocol error";
+                                            set running false
                 Result::Err _:
                     println "counter gui input unsupported";
                     set running false

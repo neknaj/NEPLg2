@@ -48641,11 +48641,11 @@ assertMatch(
     /beforeWasmExecution: guiFontResourceExecutionPreflight/,
     "Web main must pass GUI font resource preflight into terminal runtime",
 );
-assertMatch(
-    webMain,
-    /async function runCurrentFile\(\)[\s\S]*await ensureGuiFontResourcesForRun\(\)[\s\S]*executeCommand\(`neplg2 run -i \$\{activePath\}`\)/,
-    "Web run path must await GUI font resource mount before execution",
-);
+assertOrderedFragments(webMain, [
+    "async function runCurrentFile()", "panelManager.saveFocusedEditorTab()", "await guiFontResourceMountPromise",
+    "version !== runVersion", "if (!fonts.ok)", "showGuiFontResourceError(fonts.error)", "return;",
+    "panelManager.executeInFocusedTerminal(`neplg2 run -i",
+], "Run must wait for mounted font files, reject stale requests and report mount errors before execution");
 assertMatch(
     webMain,
     /function compileCurrentFile\(\)[\s\S]*executeCommand\(`neplg2 build --emit wat -i \$\{activePath\}`\)/,

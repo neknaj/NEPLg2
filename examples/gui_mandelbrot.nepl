@@ -48,18 +48,22 @@
 
 #import "alloc/gui/app" as *
 #import "alloc/io" as *
-#import "alloc/string" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web" as *
+#import "platforms/gui/web/input" as *
+#import "platforms/gui/web/stdout_protocol" as *
+#import "platforms/gui/web/surface" as *
+#import "platforms/gui/web/timer" as *
 #import "std/env/cliarg" as *
-#import "std/gui" as *
-#import "std/stdio" as *
+#import "std/gui/timer" as *
+#import "std/gui/window" as *
+#import "std/stdio/print" as *
 
 //: MandelbrotMode: 表示解像度 preset
 //:
@@ -297,7 +301,7 @@ fn mandelbrot_color_text %fn void Rgba8888 \void:
 fn mandelbrot_video_memory_slot_count %fn void i32 \void:
     2
 
-fn mandelbrot_video_memory_window_id %fn void i32 \void:
+fn main_window %fn void i32 \void:
     1
 
 fn mandelbrot_video_memory_model %fn void MandelbrotModel \void:
@@ -411,7 +415,7 @@ fn mandelbrot_video_memory_write_rows_until %impure fn &GuiWebVideoMemorySurface
                     Result::Err error
 
 fn mandelbrot_video_memory_present_window %impure fn &GuiWebVideoMemorySurface Result unit GuiError \surface:
-    match window_id mandelbrot_video_memory_window_id:
+    match window_id main_window:
         Result::Err error:
             Result::Err error
         Result::Ok window:
@@ -611,7 +615,7 @@ fn mandelbrot_video_memory_loop_finish_error %impure fn &GuiWebVideoMemorySurfac
     mandelbrot_video_memory_close_with_result surface failed
 
 fn mandelbrot_video_memory_progressive_request_timer %impure fn i32 Result unit GuiError \interval_ms:
-    match window_id mandelbrot_video_memory_window_id:
+    match window_id main_window:
         Result::Err error:
             Result::Err error
         Result::Ok window:
@@ -896,7 +900,7 @@ fn mandelbrot_present_controls %impure fn MandelbrotModel Result unit GuiError \
 fn mandelbrot_present_frame %impure fn MandelbrotModel Result unit GuiError \model:
     let width %i32 mandelbrot_frame_width &model
     let height %i32 mandelbrot_frame_height &model
-    match gui_web_stdout_frame_begin 1 width height "NEPLg2 Mandelbrot":
+    match gui_web_stdout_frame_begin main_window width height "NEPLg2 Mandelbrot":
         Result::Ok _:
             let background %GuiRect gui_rect_new 0 0 width height
             match gui_web_stdout_fill_rect background mandelbrot_color_background:
@@ -1102,7 +1106,7 @@ fn mandelbrot_responsive_minimum_contract_ok %fn void bool \void:
     and sample_ok frame_ok
 
 fn mandelbrot_responsive_event_contract_ok %fn void bool \void:
-    match window_id_result 1:
+    match window_id_result main_window:
         Result::Ok host_window:
             let point %GuiPoint gui_point_new 0 0
             let size %GuiSize gui_size_new 1920 1080
@@ -1223,7 +1227,7 @@ fn mandelbrot_event_loop %impure fn MandelbrotModel unit \initial_model:
     let mut running %bool true
     while running:
         do:
-            match gui_web_wait_event_result 60000:
+            match next_window_event main_window:
                 Result::Ok event_result:
                     match event_result:
                         Option::Some web_event:
@@ -1235,7 +1239,7 @@ fn mandelbrot_event_loop %impure fn MandelbrotModel unit \initial_model:
                                     println "mandelbrot gui protocol error";
                                     set running false
                         Option::None:
-                            unit
+                            set running false
                 Result::Err _:
                     println "mandelbrot gui input unsupported";
                     set running false

@@ -31,16 +31,18 @@ class EditorInputHandler {
      * エディタに必要なすべてのDOMイベントリスナーを登録します。
      */
     bindEvents() {
-        this.canvas.addEventListener('mousedown', this.onMouseDown.bind(this));
-        this.canvas.addEventListener('mousemove', this.onMouseMove.bind(this));
-        this.canvas.addEventListener('mouseleave', () => {
+        this.events = new AbortController();
+        const on = (target, type, handler) => target.addEventListener(type, handler, { signal: this.events.signal });
+        on(this.canvas, 'mousedown', this.onMouseDown.bind(this));
+        on(this.canvas, 'mousemove', this.onMouseMove.bind(this));
+        on(this.canvas, 'mouseleave', () => {
             clearTimeout(this.hoverTimeout);
             this.editor.domUI.hidePopup();
             this.lastHoverIndex = -1;
         });
-        window.addEventListener('mouseup', this.onMouseUp.bind(this));
-        this.canvas.addEventListener('wheel', this.onWheel.bind(this));
-        document.addEventListener('click', (e) => {
+        on(window, 'mouseup', this.onMouseUp.bind(this));
+        on(this.canvas, 'wheel', this.onWheel.bind(this));
+        on(document, 'click', (e) => {
             const editorContainer = this.canvas.closest('.panel');
             const problemsContainer = this.editor.domUI.problemsPanel ? this.editor.domUI.problemsPanel.parentElement : null;
             const isClickInside = (editorContainer && editorContainer.contains(e.target)) ||
@@ -49,31 +51,37 @@ class EditorInputHandler {
                 this.editor.blur();
             }
         });
-        this.textarea.addEventListener('focus', () => {
+        on(this.textarea, 'focus', () => {
             this.editor.setFocusState(true);
         });
-        this.textarea.addEventListener('blur', () => {
+        on(this.textarea, 'blur', () => {
             this.editor.setFocusState(false);
         });
-        this.textarea.addEventListener('input', this.onInput.bind(this));
-        this.textarea.addEventListener('keydown', this.onKeydown.bind(this));
-        this.textarea.addEventListener('compositionstart', () => {
+        on(this.textarea, 'input', this.onInput.bind(this));
+        on(this.textarea, 'keydown', this.onKeydown.bind(this));
+        on(this.textarea, 'compositionstart', () => {
             this.editor.isComposing = true;
             this.editor.domUI.hideCompletion();
         });
-        this.textarea.addEventListener('compositionupdate', (e) => {
+        on(this.textarea, 'compositionupdate', (e) => {
             this.editor.compositionText = e.data;
         });
-        this.textarea.addEventListener('compositionend', (e) => {
+        on(this.textarea, 'compositionend', (e) => {
             this.editor.isComposing = false;
             this.editor.compositionText = '';
             this.onInput({ target: { value: e.data } });
         });
-        this.textarea.addEventListener('copy', this.onCopy.bind(this));
-        this.textarea.addEventListener('paste', this.onPaste.bind(this));
-        this.textarea.addEventListener('cut', this.onCut.bind(this));
-        const observer = new ResizeObserver(() => this.editor.resizeEditor());
-        observer.observe(this.canvas.parentElement);
+        on(this.textarea, 'copy', this.onCopy.bind(this));
+        on(this.textarea, 'paste', this.onPaste.bind(this));
+        on(this.textarea, 'cut', this.onCut.bind(this));
+        this.resizeObserver = new ResizeObserver(() => this.editor.resizeEditor());
+        this.resizeObserver.observe(this.canvas.parentElement);
+    }
+    dispose() {
+        this.events?.abort();
+        this.resizeObserver?.disconnect();
+        clearTimeout(this.hoverTimeout);
+        this.lastHoverIndex = -1;
     }
     onCopy(e) {
         e.preventDefault();
@@ -83,13 +91,18 @@ class EditorInputHandler {
         const selectedText = this.editor.text.substring(start, end);
         e.clipboardData.setData('text/plain', selectedText);
     }
+    insertText(text) {
+        if (!this.editor.applyCoreStateCommand({ kind: 'insert_text', text })) {
+            this.editor.insertText(text);
+        }
+    }
     onPaste(e) {
         e.preventDefault();
         if (!this.editor.getEditable || !this.editor.getEditable())
             return;
         const pasteText = e.clipboardData.getData('text/plain');
         if (pasteText) {
-            this.editor.insertText(pasteText);
+            this.insertText(this.editor.normalizeEditorText(pasteText));
         }
     }
     onCut(e) {
@@ -101,6 +114,13 @@ class EditorInputHandler {
         this.onCopy(e);
         this.editor.deleteSelection();
     }
+    cursorIndexAt(point, gutter = false) {
+        const { utils, renderer, lines, lineYPositions, scrollX, scrollY, lineStartIndices } = this.editor;
+        const layout = renderer?.layout;
+        const rows = layout?.count === lines.length ? layout.rows : undefined;
+        return utils.getCursorIndexFromCoords(point.x, point.y, lines, lineYPositions,
+            scrollX, scrollY, gutter, lineStartIndices, rows);
+    }
     onMouseDown(e) {
         e.preventDefault();
         this.editor.focus();
@@ -109,15 +129,14 @@ class EditorInputHandler {
         this.lastHoverIndex = -1;
         const point = this.getCanvasEventPoint(e);
         if (point.x < this.editor.geom.gutterWidth) {
-            const clickedRow = this.editor.utils.getPosFromIndex(this.editor.utils.getCursorIndexFromCoords(point.x, point.y, this.editor.lines, this.editor.lineYPositions, this.editor.scrollX, this.editor.scrollY, true, this.editor.lineStartIndices), this.editor.lines).row;
-            const range = this.editor.foldingRanges.find(r => r.startLine === clickedRow);
-            if (range) {
+            const clickedRow = this.editor.indexToRowCol(this.cursorIndexAt(point, true)).row;
+            if (this.editor.foldingRangeByStartLine.has(clickedRow)) {
                 this.editor.toggleFold(clickedRow);
             }
             return;
         }
         this.isDragging = true;
-        const pos = this.editor.utils.getCursorIndexFromCoords(point.x, point.y, this.editor.lines, this.editor.lineYPositions, this.editor.scrollX, this.editor.scrollY, false, this.editor.lineStartIndices);
+        const pos = this.cursorIndexAt(point);
         this.editor.setCursor(pos);
         this.editor.selectionStart = this.editor.cursor;
         this.editor.selectionEnd = this.editor.cursor;
@@ -125,7 +144,7 @@ class EditorInputHandler {
     }
     onMouseMove(e) {
         const point = this.getCanvasEventPoint(e);
-        const pos = this.editor.utils.getCursorIndexFromCoords(point.x, point.y, this.editor.lines, this.editor.lineYPositions, this.editor.scrollX, this.editor.scrollY, false, this.editor.lineStartIndices);
+        const pos = this.cursorIndexAt(point);
         this.lastHoverClientX = e.clientX;
         this.lastHoverClientY = e.clientY;
         if (this.isDragging) {
@@ -186,9 +205,7 @@ class EditorInputHandler {
         }
         const newText = e.target.value;
         if (newText) {
-            if (!this.editor.applyCoreStateCommand({ kind: 'insert_text', text: newText })) {
-                this.editor.insertText(newText);
-            }
+            this.insertText(newText);
             this.textarea.value = '';
             this.editor.triggerCompletion();
         }

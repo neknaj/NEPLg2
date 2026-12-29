@@ -79,6 +79,12 @@ assert.match(
     "Life animation must use the GUI timer event path and advance the model generation",
 );
 
+assert.match(
+    lifeSource,
+    /fn life_present_frame\b[\s\S]*?match gui_web_stdout_frame_end:\s*Result::Ok _:\s*life_present_timer model\b/,
+    "The host must receive a complete Life frame before the animation timer request",
+);
+
 assert.doesNotMatch(
     lifeSource,
     /struct\s+LifeBoard:|board\s+%BitSet|life_present_glider_phase|life_present_patterns|life_animation_tick|life_phase|life_wrap_positive/,
@@ -91,5 +97,6 @@ process.stdout.write(JSON.stringify({
         "Life board storage is a real NEPL BitSet owner",
         "Life next generation uses typed cell state and neighbour counting",
         "Life animation uses GuiEvent::Timer instead of timeout fallback ticks",
+        "Life submits the frame before starting or stopping the window timer",
     ],
 }, null, 2) + "\n");

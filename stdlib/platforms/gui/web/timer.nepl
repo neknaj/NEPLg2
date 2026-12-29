@@ -22,7 +22,8 @@
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/result" as *
-#import "std/gui" as *
+#import "std/gui/timer" as *
+#import "std/gui/window" as *
 
 #extern "nepl_gui_web" "request_timer" fn gui_web_request_timer_raw %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 

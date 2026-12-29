@@ -64,6 +64,11 @@ export class PlaygroundEditor {
         }
     }
 
+    dispose(): void {
+        this.inner.dispose();
+        for (const provider of new Set(Object.values(this.providers))) provider?.dispose?.();
+    }
+
     setLanguage(languageId: string): void {
         const provider = this.providers[languageId];
         if (!provider) {
@@ -168,7 +173,7 @@ export class PlaygroundEditor {
     }
 
     getCursorPosition(index: number): { row: number; col: number } {
-        return this.inner.utils.getPosFromIndex(index, this.inner.lines);
+        return this.inner.indexToRowCol(index);
     }
 
     getTokenInsight(index: number): any {

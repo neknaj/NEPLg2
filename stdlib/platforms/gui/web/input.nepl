@@ -9,7 +9,7 @@
 //: ### [契約/けいやく]
 //: - typed event がある場合は `Result::Ok (Option::Some event)` を返します。
 //: - action-only wrapper は互換 API として `Result::Ok (Option::Some action)` を返します。
-//: - timeout または empty queue の場合は `Result::Ok Option::None` を返します。
+//: - `gui_web_wait_event_result` は時間切れの場合に `Result::Ok Option::None` を返す。`next_window_event` は時間切れで待機を継続し、対象ウィンドウの閉鎖要求を `Option::None` で表す。
 //: - host が GUI input queue を持たない場合は `Result::Err GuiError::Unsupported` を返します。
 //: - invalid queue record は `Result::Err GuiError::InvalidCommand` を返します。
 //: - raw host import の 0 / 負 sentinel はこの module の境界内でだけ扱います。
@@ -520,3 +520,69 @@ pub fn gui_web_wait_action_result %impure fn i32 Result Option ActionId GuiError
 pub fn gui_web_wait_event_result %impure fn i32 Result Option GuiWebEvent GuiError \timeout_ms:
     let raw %i32 gui_web_wait_event_kind_raw timeout_ms
     gui_web_event_result_from_kind_raw raw
+
+//: ウィンドウの閉鎖要求を他のイベントと区別する。
+fn close_requested %fn &GuiWebEvent bool \event:
+    match gui_web_event_window event:
+        Option::Some window:
+            match window_event_kind &window:
+                WindowEventKind::CloseRequested: true
+                _: false
+        Option::None: false
+
+//: 単一ウィンドウのアプリケーションで次の入力を待つ。閉鎖要求を受信すると `Option::None` を返す。
+//: 一度の待機が時間切れになった場合は再び待機する。ホストのエラーは呼び出し元に返す。
+//: 他のウィンドウの入力を消費するため、複数のウィンドウを管理する場合は `gui_web_wait_event_result` を用いる。
+pub fn next_window_event %impure fn WindowId Result Option GuiWebEvent GuiError \window:
+    let mut waiting %bool true
+    let mut outcome %Result Option GuiWebEvent GuiError Result::Ok Option::None
+    while waiting:
+        do:
+            match gui_web_wait_event_result 60000:
+                Result::Err error:
+                    set outcome Result::Err error;
+                    set waiting false
+                Result::Ok input:
+                    match input:
+                        Option::None:
+                            unit
+                        Option::Some event:
+                            let target %WindowId gui_web_event_window_id &event
+                            if eq window_id_raw &target window_id_raw &window:
+                                then:
+                                    set waiting false;
+                                    if close_requested &event:
+                                        then: unit
+                                        else: set outcome Result::Ok Option::Some event
+                                else:
+                                    unit
+    outcome
+
+//: 静止画を表示するアプリケーションで、指定したウィンドウの閉鎖要求を待つ。
+//: 閉鎖までの入力を順に消費し、受信に失敗した場合は同じエラーを返す。
+pub fn wait_for_close %impure fn WindowId Result unit GuiError \window:
+    let mut waiting %bool true
+    let mut outcome %Result unit GuiError Result::Ok unit
+    while waiting:
+        do:
+            match next_window_event window:
+                Result::Err error:
+                    set outcome Result::Err error;
+                    set waiting false
+                Result::Ok input:
+                    match input:
+                        Option::None: set waiting false
+                        Option::Some _: unit
+    outcome
+
+//: 描画命令に渡したウィンドウ番号を検証してから、次の入力を待つ。
+pub fn next_window_event %impure fn i32 Result Option GuiWebEvent GuiError \number:
+    match window_id number:
+        Result::Err error: Result::Err error
+        Result::Ok window: next_window_event window
+
+//: 描画命令に渡したウィンドウ番号を検証してから、閉鎖要求を待つ。
+pub fn wait_for_close %impure fn i32 Result unit GuiError \number:
+    match window_id number:
+        Result::Err error: Result::Err error
+        Result::Ok window: wait_for_close window

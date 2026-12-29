@@ -19,7 +19,13 @@ function runWebGuiVideoMemoryRowsExampleContractRegression() {
     const fakeHostSource = readRepoFile("nodesrc", "gui_video_memory_fake_host.js");
 
     assert.match(exampleSource, /#import "alloc\/io" as \*/);
-    assert.match(exampleSource, /#import "platforms\/gui\/web" as \*/);
+    assert.match(exampleSource, /^#import "platforms\/gui\/web\/surface" as \*/m);
+    assert.match(exampleSource, /^#import "std\/gui\/window" as \*/m);
+    assert.match(exampleSource, /^#import "platforms\/gui\/web\/input" as \{ wait_for_close \}/m);
+    assert.doesNotMatch(exampleSource, /stdio_read_line|#import "std\/stdio\/read/);
+    assert.match(exampleSource, /vm_rows_has_flag "--once"/);
+    assert.match(exampleSource, /match gui_web_video_memory_present_surface[\s\S]*wait_for_close window\s+vm_rows_close_with_result surface outcome/);
+    assert.doesNotMatch(exampleSource, /^#import "(?:std\/gui|platforms\/gui\/web)"/m);
     assert.match(exampleSource, /byte_builder_new/);
     assert.match(exampleSource, /\bpush\s+builder\s+red\b[\s\S]*\bpush\s+b3\s+alpha\b/);
     assert.match(exampleSource, /\bResult::Ok\s+filled:\s+match\s+finish\s+filled:\s+Result::Ok\s+bytes:\s+Result::Ok\s+bytes\s+Result::Err\s+error:\s+Result::Err\s+vm_rows_builder_error\s+error\b/);

@@ -465,8 +465,9 @@ pub fn gui_web_stdout_button %impure fn GuiWebButtonConfig Result unit GuiError 
 //: - host は tick を `GuiEvent::Timer` として input queue に戻します。
 //:
 //: [契約/けいやく]:
-//: - window_id と timer_id は 1 以上です。
-//: - interval_ms は 0 以上です。0 はその timer を停止する要求として扱います。
+//: - `gui_web_stdout_frame_end` の成功後に呼び出す。フレーム内の要求はホストが拒否し、未完成のフレームを破棄する。
+//: - `window_id` と `timer_id` は 1 以上とする。対象のウィンドウは登録済みである必要がある。
+//: - `interval_ms` は 0 以上とし、0 を指定するとタイマーを停止する。
 //: - 不正な値は `GuiError::InvalidCommand` を返します。
 pub fn gui_web_stdout_animation_timer %impure fn i32 impure fn i32 impure fn i32 Result unit GuiError \window_id\timer_id\interval_ms:
     if:

@@ -2,8 +2,9 @@ import type { PlaygroundTerminal } from './terminal.js';
 import { resolveCompilerAssets, type CompilerAssetUrls } from '../runtime/compiler-assets.js';
 import { VFS } from '../runtime/vfs.js';
 import { ExecutionWorkers } from '../runtime/execution-worker.js';
-import { preparedRun, type PreparedRun } from '../runtime/prepared-run.js';
+import { preparationCancelled, preparedRun, type PreparedRun } from '../runtime/prepared-run.js';
 import { TerminalInput } from './stdin.js';
+import { GuiWindowIds } from './gui-window-ids.js';
 import { GuiWebStdoutProtocolParser, type GuiWebStdoutProtocolEvent } from '../gui-preview/stdout-protocol.js';
 import { closeGuiWebRuntimeHostFrameWindow, presentGuiWebRuntimeFrame, presentGuiWebRuntimeVideoMemory } from '../gui-preview/runtime-bridge.js';
 import { registerGuiWebInputEventListener, unregisterGuiWebInputEventListener, type GuiWebInputEvent, type GuiWebInputEventListener } from '../gui-preview/input-bridge.js';
@@ -79,10 +80,10 @@ type WorkerMessage =
 
 type RunWasmWorkerRequest = {
     type: 'run-wasm';
-    bin: Uint8Array | WebAssembly.Module;
+    bin: Uint8Array;
+    prepared?: WebAssembly.Module;
     args: string[];
     env: Record<string, string>;
-    vfsData: Record<string, string | Uint8Array>;
     sab: SharedArrayBuffer | null;
     guiSab: SharedArrayBuffer | null;
 };
@@ -153,13 +154,12 @@ export class Shell {
     env: Map<string, string>;
     history: string[];
     private readonly executionWorkers: ExecutionWorkers;
-    private activeWorker: Worker | null;
     private compilerWorker: Worker | null;
     private compilerWorkerAssetKey: string | null;
     private stdin: TerminalInput | null = null;
     private guiInputSab: SharedArrayBuffer | null;
     private guiRuntimeInputActive: boolean;
-    private guiRuntimeInputWindowIds: Set<number>;
+    private readonly guiRuntimeInputWindowIds = new GuiWindowIds();
     private guiRuntimeTimers: Map<string, GuiRuntimeTimerState>;
     private guiInputUnavailableReported: boolean;
     private cancelProcess: (() => void) | null = null;
@@ -181,13 +181,11 @@ export class Shell {
             ['SHELL', 'nepl-shell'],
         ]);
         this.history = [];
-        this.activeWorker = null;
         this.compilerWorker = null;
         this.compilerWorkerAssetKey = null;
 
         this.guiInputSab = null;
         this.guiRuntimeInputActive = false;
-        this.guiRuntimeInputWindowIds = new Set();
         this.guiRuntimeTimers = new Map();
         this.guiInputUnavailableReported = false;
         this.guiStdoutProtocolParser = new GuiWebStdoutProtocolParser();
@@ -199,7 +197,10 @@ export class Shell {
             : async () => null;
         this.guiInputListener = {
             kind: 'gui-input-listener',
-            onInputEvent: (event) => this.handleGuiInputEvent(event),
+            onInputEvent: (event) => {
+                const windowId = this.guiRuntimeInputWindowIds.guestId(event.windowId);
+                if (windowId !== undefined) this.handleGuiInputEvent({ ...event, windowId });
+            },
         };
         this.disposed = false;
         registerGuiWebInputEventListener(this.guiInputListener);
@@ -348,7 +349,7 @@ export class Shell {
             entryPath: sourceInput.inputPath,
             source: sourceInput.source,
             compileVfsData: this.vfs.serializeForCompile(),
-            // 実行時の VFS は出力ファイルを保存した時点で実行用 Worker にだけ渡す。
+            // 実行用ファイルは、資源の取得後に実行用 Worker にだけ渡す。
             runtimeVfsData: {},
             emitValues,
             attachSource,
@@ -359,20 +360,26 @@ export class Shell {
         };
 
         let prepared: PreparedRun | null = null;
+        let wasmOutput: Uint8Array | undefined;
         try {
-            const pending = preparedRun(this.vfs, request);
+            const pending = preparedRun(this.vfs, request, () => {
+                this.terminal.print('Preparing Wasm with the editor...');
+            });
             if (pending) {
                 const cancelled = new Promise<never>((_, reject) => {
                     this.cancelProcess = () => reject(new Interrupted());
                 });
                 try {
-                    prepared = await Promise.race([pending, cancelled]);
+                    const result = await Promise.race([pending, cancelled]);
+                    if (result === preparationCancelled) return 'Build cancelled because the editor input changed.';
+                    prepared = result;
                 } finally {
                     this.cancelProcess = null;
                 }
             }
             if (prepared) {
-                this.persistCompileOutputs(outBase, { wasm: prepared.wasm.slice() });
+                wasmOutput = prepared.wasm.slice();
+                this.persistCompileOutputs(outBase, { wasm: wasmOutput });
                 this.terminal.print('Using the checked program from the editor.');
             } else {
                 this.terminal.print('Compiling...');
@@ -380,6 +387,7 @@ export class Shell {
                     keepWorkerAlive: true,
                     onCompileResult: (outputs) => {
                         this.persistCompileOutputs(outBase, outputs);
+                        if (outputs.wasm instanceof Uint8Array) wasmOutput = outputs.wasm;
                         this.terminal.print('Compilation finished.');
                     },
                 });
@@ -392,12 +400,7 @@ export class Shell {
             return error?.message ? `Compilation Failed: ${error.message}` : `Compilation Failed: ${error}`;
         }
 
-        if (!wasmOutFile) {
-            return 'Compilation Failed: compiled outputs do not contain a runnable wasm binary';
-        }
-
-        const wasmOutput = this.vfs.readFile(wasmOutFile);
-        if (!(wasmOutput instanceof Uint8Array)) {
+        if (!wasmOutFile || !wasmOutput) {
             return 'Compilation Failed: compiled outputs do not contain a runnable wasm binary';
         }
 
@@ -405,10 +408,10 @@ export class Shell {
         try {
             return await this.runWorkerProcess({
                 type: 'run-wasm',
-                bin: prepared?.module ?? wasmOutput,
+                bin: wasmOutput,
+                prepared: prepared?.module,
                 args: [wasmOutFile],
                 env: Object.fromEntries(this.env),
-                vfsData: this.vfs.serialize(),
                 sab: this.ensureStdinBuffer(),
                 guiSab: this.ensureGuiInputBuffer(),
             });
@@ -440,7 +443,6 @@ export class Shell {
                 bin,
                 args,
                 env: Object.fromEntries(this.env),
-                vfsData: this.vfs.serialize(),
                 sab: this.ensureStdinBuffer(),
                 guiSab: this.ensureGuiInputBuffer(),
             });
@@ -593,10 +595,6 @@ export class Shell {
         if (!this.guiRuntimeInputWindowIds.has(event.windowId)) {
             return;
         }
-        if (event.kind === 'window' && event.windowKind === 'close-requested') {
-            this.stopActiveGuiProcessFromWindowClose(event.windowId);
-            return;
-        }
         const buffer = this.ensureGuiInputBuffer();
         if (!buffer) {
             if (!this.guiInputUnavailableReported) {
@@ -639,6 +637,14 @@ export class Shell {
         return this.compilerWorker;
     }
 
+    // 同じ出力先を別の端末が更新しても、実行対象とそのファイルには同じバイナリを渡す。
+    private executionFiles(request: RunWasmWorkerRequest) {
+        const files = this.vfs.serialize();
+        const path = request.args[0];
+        files[path.startsWith('/') ? path : '/' + path] = request.bin;
+        return files;
+    }
+
     private async runWorkerProcess(request: WorkerRequest, options: WorkerProcessOptions = {}): Promise<any> {
         if (request.type === 'run-wasm') {
             const cancelled = new Promise<never>((_, reject) => {
@@ -656,23 +662,24 @@ export class Shell {
         if (request.type === 'run-wasm') {
             this.clearGuiRuntimeTimers();
             this.guiRuntimeInputActive = true;
-            this.guiRuntimeInputWindowIds = new Set();
             this.guiInputUnavailableReported = false;
             this.resetGuiInputBuffer();
         }
         this.guiStdoutProtocolParser.reset();
 
         return new Promise((resolve, reject) => {
-            const ready = request.type === 'run-wasm' ? this.executionWorkers.take(request.vfsData) : null;
+            // フォントを含む実行用ファイルは、資源の取得が完了した時点で確定する。
+            const files = request.type === 'run-wasm' ? this.executionFiles(request) : null;
+            const ready = files ? this.executionWorkers.take(files) : null;
             const worker = request.type === 'execute-neplg2' && options.keepWorkerAlive
                 ? this.compilerWorkerForSession(request.compiler)
                 : ready?.worker ?? this.createWorker();
-            this.activeWorker = worker;
 
             const shouldKeepWorker = options.keepWorkerAlive && worker === this.compilerWorker;
+            let finished = false;
             const finish = (forceTerminate: boolean = false) => {
+                finished = true;
                 this.cancelProcess = null;
-                this.activeWorker = null;
                 if (forceTerminate && worker === this.compilerWorker) {
                     this.compilerWorker = null;
                     this.compilerWorkerAssetKey = null;
@@ -685,9 +692,9 @@ export class Shell {
                     this.clearGuiRuntimeTimers();
                     this.closeGuiRuntimeWindows();
                     this.guiRuntimeInputActive = false;
-                    this.guiRuntimeInputWindowIds = new Set();
                 }
                 worker.onmessage = null;
+                worker.onmessageerror = null;
                 worker.onerror = null;
                 if (forceTerminate || !shouldKeepWorker) {
                     worker.terminate();
@@ -696,12 +703,15 @@ export class Shell {
                     this.executionWorkers.prepare(() => this.createWorker());
                 }
             };
-            this.cancelProcess = () => {
+            const fail = (error: unknown) => {
+                if (finished) return;
                 finish(true);
-                reject(new Interrupted());
+                reject(error);
             };
+            this.cancelProcess = () => fail(new Interrupted());
 
             worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+                if (finished) return;
                 const message = event.data;
                 switch (message.type) {
                     case 'stdout': {
@@ -717,7 +727,11 @@ export class Shell {
                         break;
                     }
                     case 'compile_result':
-                        options.onCompileResult?.(message.outputs);
+                        try {
+                            options.onCompileResult?.(message.outputs);
+                        } catch (error) {
+                            fail(error);
+                        }
                         break;
                     case 'exit':
                         finish();
@@ -746,20 +760,18 @@ export class Shell {
                 }
             };
 
-            worker.onerror = (event) => {
-                if (worker === this.compilerWorker) {
-                    this.compilerWorker = null;
-                    this.compilerWorkerAssetKey = null;
-                }
-                finish(true);
-                reject(new Error(`Worker error: ${event.message}`));
-            };
+            worker.onerror = (event) => fail(new Error(`Worker error: ${event.message}`));
+            worker.onmessageerror = () => fail(new Error('Could not receive a message from the worker.'));
 
             try {
-                worker.postMessage(ready ? { ...request, vfsData: ready.files } : request);
+                if (request.type === 'run-wasm') {
+                    const { prepared, ...runtime } = request;
+                    worker.postMessage({ ...runtime, bin: prepared ?? runtime.bin, vfsData: ready?.files ?? files });
+                } else {
+                    worker.postMessage(request);
+                }
             } catch (error) {
-                finish(true);
-                reject(error);
+                fail(error);
             }
         });
     }
@@ -769,11 +781,12 @@ export class Shell {
             if (event.kind === 'text') {
                 this.terminal.write(event.text);
             } else if (event.kind === 'frame') {
-                const presented = presentGuiWebRuntimeFrame(event.frame);
+                const presented = this.guiRuntimeInputActive
+                    ? this.guiRuntimeInputWindowIds.present(event.frame.windowId, windowId =>
+                        presentGuiWebRuntimeFrame({ ...event.frame, windowId }))
+                    : presentGuiWebRuntimeFrame(event.frame);
                 if (presented.kind === 'err') {
                     this.printGuiProtocolError(`GUI frame rejected: ${presented.error.kind} ${presented.error.path}`);
-                } else if (this.guiRuntimeInputActive) {
-                    this.guiRuntimeInputWindowIds.add(event.frame.windowId);
                 }
             } else if (event.kind === 'session-state') {
                 continue;
@@ -790,13 +803,9 @@ export class Shell {
             resolveGuiVideoMemoryHostAck(message.ack, GUI_VIDEO_MEMORY_HOST_STATUS_UNSUPPORTED);
             return;
         }
-        const presented = presentGuiWebRuntimeVideoMemory({
-            windowId: message.windowId,
-            title: message.title,
-            buffer: message.buffer,
-        });
+        const presented = this.guiRuntimeInputWindowIds.present(message.windowId, windowId =>
+            presentGuiWebRuntimeVideoMemory({ windowId, title: message.title, buffer: message.buffer }));
         if (presented.kind === 'ok') {
-            this.guiRuntimeInputWindowIds.add(message.windowId);
             resolveGuiVideoMemoryHostAck(message.ack, GUI_VIDEO_MEMORY_HOST_STATUS_OK);
             return;
         }
@@ -1049,13 +1058,6 @@ export class Shell {
         if (options.report !== false) this.terminal.printError('\nProcess interrupted.');
     }
 
-    private stopActiveGuiProcessFromWindowClose(windowId: number) {
-        if (!this.activeWorker || !this.guiRuntimeInputWindowIds.has(windowId)) {
-            return;
-        }
-        this.interrupt({ report: false });
-    }
-
     dispose() {
         if (this.disposed) {
             return;
@@ -1067,7 +1069,6 @@ export class Shell {
             this.closeGuiRuntimeWindows();
             this.clearGuiRuntimeTimers();
             this.guiRuntimeInputActive = false;
-            this.guiRuntimeInputWindowIds = new Set();
         }
         if (this.compilerWorker) {
             this.compilerWorker.terminate();
@@ -1079,12 +1080,12 @@ export class Shell {
     }
 
     private closeGuiRuntimeWindows() {
-        for (const windowId of this.guiRuntimeInputWindowIds) {
+        this.guiRuntimeInputWindowIds.closeAll(windowId => {
             const closed = closeGuiWebRuntimeHostFrameWindow({ windowId });
             if (closed.kind === 'err') {
                 this.printGuiProtocolError(`GUI window cleanup failed: ${closed.error.kind} ${closed.error.path}`);
             }
-        }
+        });
     }
 
     handleStdin(text: string | null) {

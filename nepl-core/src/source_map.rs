@@ -9,6 +9,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+mod positions;
+pub use positions::{ColumnUnit, SourcePositions};
+
 use crate::effects::{MemoryOverload, PrivateCacheOp, PrivateEffectRegion, RawBodyMemoryOp, RawMemoryOp};
 pub use crate::resource_primitives::{
     CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive,

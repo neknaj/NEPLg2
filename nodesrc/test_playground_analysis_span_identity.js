@@ -40,9 +40,13 @@ async function loadBridge() {
 async function main() {
     const repo = path.resolve(__dirname, "..");
     const rustBridge = fs.readFileSync(path.join(repo, "nepl-web", "src", "lib.rs"), "utf8");
-    assert.match(rustBridge, /fn\s+diagnostics_to_js_with_map\s*\(/, "Rust analysis bridge must expose source-map-aware diagnostics conversion");
-    assert.match(rustBridge, /span_to_js_with_map\s*\(\s*source,\s*d\.primary\.span,\s*source_map\s*\)/, "diagnostic primary spans must keep file_path metadata when a SourceMap is available");
-    assert.match(rustBridge, /diagnostics_to_js_with_map\s*\(\s*source,\s*Some\(&source_map\),\s*&all_diags\s*\)/, "VFS semantic analysis must emit file_path-bearing diagnostics");
+    assert.match(rustBridge, /fn\s+diagnostics_to_js\s*\(\s*positions:\s*&SourcePositions/, "diagnostics must use the per-analysis source index");
+    assert.match(rustBridge, /span_to_js\s*\(\s*positions,\s*d\.primary\.span\s*\)/, "primary spans must retain source identity");
+    assert.match(rustBridge, /span_to_js\s*\(\s*positions,\s*s\.span\s*\)/, "related spans must retain their own source identity");
+    assert.match(rustBridge, /positions\.source_map\(\)\.and_then\(\|sm\| sm\.path\(span\.file_id\)\)/, "span file paths must come from their file id");
+    const vfs = rustBridge.slice(rustBridge.indexOf("fn analyze_vfs("));
+    assert.match(vfs, /positions\.with_source_map\(source_map\)[\s\S]*?diagnostics_to_js\(&positions,\s*&all_diags\)/, "loaded VFS diagnostics must carry the resolved source map");
+    assert.match(vfs, /positions\.with_source_map\(loader\.source_map\(\)\)[\s\S]*?diagnostics_to_js\(&positions,\s*&all_diags\)/, "loader diagnostics must carry the partial source map");
 
     const providerSource = fs.readFileSync(path.join(repo, "web", "src", "language", "neplg2", "neplg2-provider.ts"), "utf8");
     assert.doesNotMatch(providerSource, /\b_spanFrom\s*\(/, "provider must not keep a second active-text-only span mapper");

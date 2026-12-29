@@ -294,13 +294,14 @@ export function takeGuiWebSharedInputEvent(buffer: SharedArrayBuffer): GuiWebSha
 }
 
 export function waitGuiWebSharedInputEvent(buffer: SharedArrayBuffer, timeoutMs: number): GuiWebSharedInputEventTakeResult {
+    // 空の判定と待機の間に発生した通知も、書き込み位置の変化から検出する。
+    const queue = new Int32Array(buffer);
+    const writeIndex = Atomics.load(queue, GUI_WEB_EVENT_QUEUE_WRITE_INDEX);
     const first = takeGuiWebSharedInputEvent(buffer);
     if (first.kind !== 'empty') {
         return first;
     }
 
-    const queue = new Int32Array(buffer);
-    const writeIndex = Atomics.load(queue, GUI_WEB_EVENT_QUEUE_WRITE_INDEX);
     try {
         Atomics.wait(queue, GUI_WEB_EVENT_QUEUE_WRITE_INDEX, writeIndex, timeoutMs);
     } catch {
@@ -310,12 +311,13 @@ export function waitGuiWebSharedInputEvent(buffer: SharedArrayBuffer, timeoutMs:
 }
 
 export function waitGuiWebSharedActionId(buffer: SharedArrayBuffer, timeoutMs: number): number {
+    // 空の判定と待機の間に発生した通知も、書き込み位置の変化から検出する。
+    const queue = new Int32Array(buffer);
+    const writeIndex = Atomics.load(queue, GUI_WEB_ACTION_QUEUE_WRITE_INDEX);
     const first = takeGuiWebSharedActionId(buffer);
     if (first !== 0) {
         return first;
     }
-    const queue = new Int32Array(buffer);
-    const writeIndex = Atomics.load(queue, GUI_WEB_ACTION_QUEUE_WRITE_INDEX);
     try {
         Atomics.wait(queue, GUI_WEB_ACTION_QUEUE_WRITE_INDEX, writeIndex, timeoutMs);
     } catch {

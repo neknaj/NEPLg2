@@ -29,6 +29,18 @@ async function runWebGuiInputBridgeRegression() {
     assert.equal(cleared.kind, "ok");
     assert.equal(cleared.value, "cleared");
 
+    const close = { kind: "window", windowKind: "close-requested", windowId: 1, size: { width: 8, height: 2 } };
+    const timer = tick => ({ kind: "timer", timerId: 1, windowId: 1, tick });
+    for (const event of [timer(1), timer(2), close, close, timer(3)]) {
+        assert.equal(inputBridge.queueGuiWebInputEvent(event).kind, "ok");
+    }
+    const batch = inputBridge.takeGuiWebInputEvents();
+    assert.equal(batch.kind, "ok");
+    Object.freeze(batch.value);
+    assert.equal(inputBridge.queueGuiWebInputEvent(timer(4)).kind, "ok");
+    assert.deepEqual(inputBridge.takeGuiWebInputEvents().value, [timer(4)]);
+    assert.deepEqual(batch.value, [timer(2), close, close, timer(3)]);
+
     const removedObserved = [];
     const removedListener = {
         kind: "gui-input-listener",
@@ -489,9 +501,6 @@ async function runWebGuiInputBridgeRegression() {
     assert.match(inputBridgeSource, /readSize/);
     assert.match(inputBridgeSource, /invalid-window-event/);
     assert.match(inputBridgeSource, /invalid-timer-event/);
-    assert.match(inputBridgeSource, /guiWebInputEventsWithPointerMove/);
-    assert.match(inputBridgeSource, /guiWebInputEventsWithTimer/);
-    assert.match(inputBridgeSource, /guiWebInputEventsWithWindowState/);
     assert.match(inputBridgeSource, /isUnicodeScalarValue/);
     assert.match(inputBridgeSource, /registerGuiWebInputEventListener/);
     assert.match(inputBridgeSource, /unregisterGuiWebInputEventListener/);
@@ -533,6 +542,7 @@ async function runWebGuiInputBridgeRegression() {
     return {
         ok: true,
         checks: [
+            "consecutive close requests remain separate and later input cannot mutate a received batch",
             "Web GUI input bridge queues action events as typed values",
             "Web GUI input bridge queues pointer events as typed values",
             "Web GUI input bridge stores only the latest consecutive pointer move",

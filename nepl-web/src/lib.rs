@@ -6,6 +6,8 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 mod compiled_output;
+mod editor;
+use editor::AnalysisOutput;
 use compiled_output::{CompiledOutputCache, Files, OutputKey, Overlay, Transfers, WebText};
 
 #[cfg(target_arch = "wasm32")]
@@ -43,6 +45,7 @@ use nepl_core::semantic_trace::{
     build_token_semantics, collect_semantic_expr_from_line, token_is_path_namespace_segment,
     SemanticExprTrace, SemanticTokenTrace,
 };
+use nepl_core::source_map::{ColumnUnit, SourcePositions};
 use nepl_core::span::{FileId, Span};
 use nepl_core::typecheck::MaterializedPublicSurfaceInput;
 use nepl_core::{
@@ -298,36 +301,9 @@ fn parse_emit_list(emit: JsValue) -> Result<Vec<String>, JsValue> {
     Err(JsValue::from_str("emit must be a string or an array of strings"))
 }
 
-fn line_col_of(source: &str, byte_pos: u32) -> (u32, u32) {
-    let mut line = 0u32;
-    let mut col = 0u32;
-    let mut seen = 0u32;
-    for ch in source.chars() {
-        if seen >= byte_pos {
-            break;
-        }
-        let len = ch.len_utf8() as u32;
-        if seen + len > byte_pos {
-            break;
-        }
-        seen += len;
-        if ch == '\n' {
-            line += 1;
-            col = 0;
-        } else {
-            col += 1;
-        }
-    }
-    (line, col)
-}
-
-fn span_to_js_with_map(source: &str, span: Span, source_map: Option<&SourceMap>) -> JsValue {
-    let span_source = source_map
-        .and_then(|sm| sm.get(span.file_id))
-        .unwrap_or(source);
+fn span_to_js(positions: &SourcePositions<'_>, span: Span) -> JsValue {
     let obj = js_sys::Object::new();
-    let (start_line, start_col) = line_col_of(span_source, span.start);
-    let (end_line, end_col) = line_col_of(span_source, span.end);
+    let ((start_line, start_col), (end_line, end_col)) = positions.span(span);
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("file_id"),
@@ -363,7 +339,7 @@ fn span_to_js_with_map(source: &str, span: Span, source_map: Option<&SourceMap>)
         &JsValue::from_str("end_col"),
         &JsValue::from_f64(end_col as f64),
     );
-    if let Some(path) = source_map.and_then(|sm| sm.path(span.file_id)) {
+    if let Some(path) = positions.source_map().and_then(|sm| sm.path(span.file_id)) {
         let _ = Reflect::set(
             &obj,
             &JsValue::from_str("file_path"),
@@ -371,10 +347,6 @@ fn span_to_js_with_map(source: &str, span: Span, source_map: Option<&SourceMap>)
         );
     }
     obj.into()
-}
-
-fn span_to_js(source: &str, span: Span) -> JsValue {
-    span_to_js_with_map(source, span, None)
 }
 
 fn token_kind_name(kind: &TokenKind) -> &'static str {
@@ -489,7 +461,7 @@ fn token_extra(kind: &TokenKind) -> Option<String> {
     }
 }
 
-fn token_to_js(source: &str, token: &Token) -> JsValue {
+fn token_to_js(positions: &SourcePositions<'_>, token: &Token) -> JsValue {
     let obj = js_sys::Object::new();
     let _ = Reflect::set(
         &obj,
@@ -501,7 +473,7 @@ fn token_to_js(source: &str, token: &Token) -> JsValue {
         &JsValue::from_str("debug"),
         &JsValue::from_str(&format!("{:?}", token.kind)),
     );
-    let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, token.span));
+    let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, token.span));
     if let Some(extra) = token_extra(&token.kind) {
         let _ = Reflect::set(
             &obj,
@@ -512,13 +484,8 @@ fn token_to_js(source: &str, token: &Token) -> JsValue {
     obj.into()
 }
 
-fn diagnostics_to_js(source: &str, diagnostics: &[Diagnostic]) -> JsValue {
-    diagnostics_to_js_with_map(source, None, diagnostics)
-}
-
-fn diagnostics_to_js_with_map(
-    source: &str,
-    source_map: Option<&SourceMap>,
+fn diagnostics_to_js(
+    positions: &SourcePositions<'_>,
     diagnostics: &[Diagnostic],
 ) -> JsValue {
     let arr = js_sys::Array::new();
@@ -551,7 +518,7 @@ fn diagnostics_to_js_with_map(
         let _ = Reflect::set(
             &obj,
             &JsValue::from_str("primary"),
-            &span_to_js_with_map(source, d.primary.span, source_map),
+            &span_to_js(positions, d.primary.span),
         );
 
         let secondary = js_sys::Array::new();
@@ -560,7 +527,7 @@ fn diagnostics_to_js_with_map(
             let _ = Reflect::set(
                 &sub,
                 &JsValue::from_str("span"),
-                &span_to_js_with_map(source, s.span, source_map),
+                &span_to_js(positions, s.span),
             );
             let _ = Reflect::set(
                 &sub,
@@ -590,25 +557,25 @@ fn diagnostics_to_js_with_map(
     arr.into()
 }
 
-fn expr_to_js(source: &str, expr: &PrefixExpr) -> JsValue {
+fn expr_to_js(positions: &SourcePositions<'_>, expr: &PrefixExpr) -> JsValue {
     let obj = js_sys::Object::new();
     let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("PrefixExpr"));
-    let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, expr.span));
+    let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, expr.span));
     let items = js_sys::Array::new();
     for item in &expr.items {
-        items.push(&prefix_item_to_js(source, item));
+        items.push(&prefix_item_to_js(positions, item));
     }
     let _ = Reflect::set(&obj, &JsValue::from_str("items"), &items);
     obj.into()
 }
 
-fn block_to_js(source: &str, block: &Block) -> JsValue {
+fn block_to_js(positions: &SourcePositions<'_>, block: &Block) -> JsValue {
     let obj = js_sys::Object::new();
     let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("Block"));
-    let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, block.span));
+    let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, block.span));
     let items = js_sys::Array::new();
     for stmt in &block.items {
-        items.push(&stmt_to_js(source, stmt));
+        items.push(&stmt_to_js(positions, stmt));
     }
     let _ = Reflect::set(&obj, &JsValue::from_str("items"), &items);
     obj.into()
@@ -631,7 +598,7 @@ fn directive_name(d: &Directive) -> &'static str {
     }
 }
 
-fn stmt_to_js(source: &str, stmt: &Stmt) -> JsValue {
+fn stmt_to_js(positions: &SourcePositions<'_>, stmt: &Stmt) -> JsValue {
     let obj = js_sys::Object::new();
     match stmt {
         Stmt::Directive(d) => {
@@ -660,7 +627,7 @@ fn stmt_to_js(source: &str, stmt: &Stmt) -> JsValue {
             );
             match &def.body {
                 FnBody::Parsed(block) => {
-                    let _ = Reflect::set(&obj, &JsValue::from_str("body"), &block_to_js(source, block));
+                    let _ = Reflect::set(&obj, &JsValue::from_str("body"), &block_to_js(positions, block));
                 }
                 FnBody::Wasm(block) => {
                     let _ = Reflect::set(
@@ -753,7 +720,7 @@ fn stmt_to_js(source: &str, stmt: &Stmt) -> JsValue {
         }
         Stmt::Expr(expr) => {
             let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("Expr"));
-            let _ = Reflect::set(&obj, &JsValue::from_str("expr"), &expr_to_js(source, expr));
+            let _ = Reflect::set(&obj, &JsValue::from_str("expr"), &expr_to_js(positions, expr));
         }
         Stmt::ExprSemi(expr, span) => {
             let _ = Reflect::set(
@@ -761,12 +728,12 @@ fn stmt_to_js(source: &str, stmt: &Stmt) -> JsValue {
                 &JsValue::from_str("kind"),
                 &JsValue::from_str("ExprSemi"),
             );
-            let _ = Reflect::set(&obj, &JsValue::from_str("expr"), &expr_to_js(source, expr));
+            let _ = Reflect::set(&obj, &JsValue::from_str("expr"), &expr_to_js(positions, expr));
             let _ = Reflect::set(
                 &obj,
                 &JsValue::from_str("semi_span"),
                 &span
-                    .map(|s| span_to_js(source, s))
+                    .map(|s| span_to_js(positions, s))
                     .unwrap_or(JsValue::NULL),
             );
         }
@@ -774,7 +741,7 @@ fn stmt_to_js(source: &str, stmt: &Stmt) -> JsValue {
     obj.into()
 }
 
-fn prefix_item_to_js(source: &str, item: &PrefixItem) -> JsValue {
+fn prefix_item_to_js(positions: &SourcePositions<'_>, item: &PrefixItem) -> JsValue {
     let obj = js_sys::Object::new();
     match item {
         PrefixItem::Symbol(sym) => {
@@ -800,7 +767,7 @@ fn prefix_item_to_js(source: &str, item: &PrefixItem) -> JsValue {
                 &JsValue::from_str("debug"),
                 &JsValue::from_str(&format!("{:?}", lit)),
             );
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
+            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, *span));
         }
         PrefixItem::TypeAnnotation(ty, span) => {
             let _ = Reflect::set(
@@ -813,16 +780,16 @@ fn prefix_item_to_js(source: &str, item: &PrefixItem) -> JsValue {
                 &JsValue::from_str("debug"),
                 &JsValue::from_str(&format!("{:?}", ty)),
             );
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
+            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, *span));
         }
         PrefixItem::Block(block, span) => {
             let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("Block"));
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
-            let _ = Reflect::set(&obj, &JsValue::from_str("block"), &block_to_js(source, block));
+            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, *span));
+            let _ = Reflect::set(&obj, &JsValue::from_str("block"), &block_to_js(positions, block));
         }
         PrefixItem::Match(m, span) => {
             let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("Match"));
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
+            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, *span));
             let _ = Reflect::set(
                 &obj,
                 &JsValue::from_str("debug"),
@@ -831,14 +798,14 @@ fn prefix_item_to_js(source: &str, item: &PrefixItem) -> JsValue {
         }
         PrefixItem::Pipe(span) => {
             let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("Pipe"));
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
+            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, *span));
         }
         PrefixItem::Tuple(values, span) => {
             let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("Tuple"));
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
+            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, *span));
             let arr = js_sys::Array::new();
             for e in values {
-                arr.push(&expr_to_js(source, e));
+                arr.push(&expr_to_js(positions, e));
             }
             let _ = Reflect::set(&obj, &JsValue::from_str("items"), &arr);
         }
@@ -848,7 +815,7 @@ fn prefix_item_to_js(source: &str, item: &PrefixItem) -> JsValue {
                 &JsValue::from_str("kind"),
                 &JsValue::from_str("Intrinsic"),
             );
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
+            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(positions, *span));
             let _ = Reflect::set(
                 &obj,
                 &JsValue::from_str("debug"),
@@ -876,7 +843,7 @@ struct TokenClassificationTrace {
     enclosing_span: Span,
 }
 
-fn def_trace_to_js(source: &str, source_map: Option<&SourceMap>, def: &NameDefTrace) -> JsValue {
+fn def_trace_to_js(positions: &SourcePositions<'_>, def: &NameDefTrace) -> JsValue {
     let obj = js_sys::Object::new();
     let _ = Reflect::set(&obj, &JsValue::from_str("id"), &JsValue::from_f64(def.id as f64));
     let _ = Reflect::set(&obj, &JsValue::from_str("name"), &JsValue::from_str(&def.name));
@@ -889,7 +856,7 @@ fn def_trace_to_js(source: &str, source_map: Option<&SourceMap>, def: &NameDefTr
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("span"),
-        &span_to_js_with_map(source, def.span, source_map),
+        &span_to_js(positions, def.span),
     );
     if let Some(doc) = &def.doc {
         let _ = Reflect::set(&obj, &JsValue::from_str("doc"), &JsValue::from_str(doc));
@@ -898,8 +865,7 @@ fn def_trace_to_js(source: &str, source_map: Option<&SourceMap>, def: &NameDefTr
 }
 
 fn ref_trace_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     rf: &NameRefTrace,
     defs: &[NameDefTrace],
 ) -> JsValue {
@@ -913,7 +879,7 @@ fn ref_trace_to_js(
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("span"),
-        &span_to_js_with_map(source, rf.span, source_map),
+        &span_to_js(positions, rf.span),
     );
     let _ = Reflect::set(
         &obj,
@@ -954,7 +920,7 @@ fn ref_trace_to_js(
             let _ = Reflect::set(
                 &resolved,
                 &JsValue::from_str("span"),
-                &span_to_js_with_map(source, def.span, source_map),
+                &span_to_js(positions, def.span),
             );
             let _ = Reflect::set(&obj, &JsValue::from_str("resolved_def"), &resolved);
         } else {
@@ -991,7 +957,7 @@ fn ref_trace_to_js(
             let _ = Reflect::set(
                 &item,
                 &JsValue::from_str("span"),
-                &span_to_js_with_map(source, def.span, source_map),
+                &span_to_js(positions, def.span),
             );
             cand_defs.push(&item);
         }
@@ -1004,7 +970,7 @@ fn ref_trace_to_js(
     obj.into()
 }
 
-fn shadow_trace_to_js(source: &str, source_map: Option<&SourceMap>, sh: &NameShadowTrace) -> JsValue {
+fn shadow_trace_to_js(positions: &SourcePositions<'_>, sh: &NameShadowTrace) -> JsValue {
     let obj = js_sys::Object::new();
     let _ = Reflect::set(&obj, &JsValue::from_str("name"), &JsValue::from_str(&sh.name));
     let _ = Reflect::set(
@@ -1020,7 +986,7 @@ fn shadow_trace_to_js(source: &str, source_map: Option<&SourceMap>, sh: &NameSha
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("span"),
-        &span_to_js_with_map(source, sh.span, source_map),
+        &span_to_js(positions, sh.span),
     );
     let _ = Reflect::set(
         &obj,
@@ -1048,28 +1014,27 @@ fn shadow_trace_to_js(source: &str, source_map: Option<&SourceMap>, sh: &NameSha
 }
 
 fn name_resolution_payload_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     trace: &NameResolutionTrace,
 ) -> JsValue {
     let payload = js_sys::Object::new();
 
     let defs = js_sys::Array::new();
     for def in &trace.defs {
-        defs.push(&def_trace_to_js(source, source_map, def));
+        defs.push(&def_trace_to_js(positions, def));
     }
     let refs = js_sys::Array::new();
     for rf in &trace.refs {
-        refs.push(&ref_trace_to_js(source, source_map, rf, &trace.defs));
+        refs.push(&ref_trace_to_js(positions, rf, &trace.defs));
     }
     let shadows = js_sys::Array::new();
     for sh in &trace.shadows {
-        shadows.push(&shadow_trace_to_js(source, source_map, sh));
+        shadows.push(&shadow_trace_to_js(positions, sh));
     }
     let shadow_diagnostics = js_sys::Array::new();
     for sh in &trace.shadows {
         if matches!(sh.severity, "warning" | "info") {
-            shadow_diagnostics.push(&shadow_trace_to_js(source, source_map, sh));
+            shadow_diagnostics.push(&shadow_trace_to_js(positions, sh));
         }
     }
 
@@ -1127,8 +1092,7 @@ fn name_resolution_payload_to_js(
 }
 
 fn semantic_expr_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     se: &SemanticExprTrace,
 ) -> JsValue {
     let obj = js_sys::Object::new();
@@ -1142,7 +1106,7 @@ fn semantic_expr_to_js(
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("span"),
-        &span_to_js_with_map(source, se.span, source_map),
+        &span_to_js(positions, se.span),
     );
     let _ = Reflect::set(&obj, &JsValue::from_str("inferred_type"), &JsValue::from_str(&se.ty));
     let _ = Reflect::set(
@@ -1154,15 +1118,14 @@ fn semantic_expr_to_js(
     );
     let arg_arr = js_sys::Array::new();
     for sp in &se.arg_spans {
-        arg_arr.push(&span_to_js_with_map(source, *sp, source_map));
+        arg_arr.push(&span_to_js(positions, *sp));
     }
     let _ = Reflect::set(&obj, &JsValue::from_str("argument_ranges"), &arg_arr);
     obj.into()
 }
 
 fn semantic_token_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     st: &SemanticTokenTrace,
 ) -> JsValue {
     let obj = js_sys::Object::new();
@@ -1190,14 +1153,14 @@ fn semantic_token_to_js(
         &obj,
         &JsValue::from_str("expr_span"),
         &st.expr_span
-            .map(|s| span_to_js_with_map(source, s, source_map))
+            .map(|s| span_to_js(positions, s))
             .unwrap_or(JsValue::NULL),
     );
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("expression_range"),
         &st.expr_span
-            .map(|s| span_to_js_with_map(source, s, source_map))
+            .map(|s| span_to_js(positions, s))
             .unwrap_or(JsValue::NULL),
     );
     let _ = Reflect::set(
@@ -1211,14 +1174,14 @@ fn semantic_token_to_js(
         &obj,
         &JsValue::from_str("arg_span"),
         &st.arg_span
-            .map(|s| span_to_js_with_map(source, s, source_map))
+            .map(|s| span_to_js(positions, s))
             .unwrap_or(JsValue::NULL),
     );
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("arg_range"),
         &st.arg_span
-            .map(|s| span_to_js_with_map(source, s, source_map))
+            .map(|s| span_to_js(positions, s))
             .unwrap_or(JsValue::NULL),
     );
     let _ = Reflect::set(
@@ -1232,8 +1195,7 @@ fn semantic_token_to_js(
 }
 
 fn syntax_range_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     range: &SyntaxRangeTrace,
 ) -> JsValue {
     let obj = js_sys::Object::new();
@@ -1242,22 +1204,21 @@ fn syntax_range_to_js(
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("span"),
-        &span_to_js_with_map(source, range.span, source_map),
+        &span_to_js(positions, range.span),
     );
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("inner_span"),
         &range
             .inner_span
-            .map(|span| span_to_js_with_map(source, span, source_map))
+            .map(|span| span_to_js(positions, span))
             .unwrap_or(JsValue::NULL),
     );
     obj.into()
 }
 
 fn token_classification_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     classification: &TokenClassificationTrace,
 ) -> JsValue {
     let obj = js_sys::Object::new();
@@ -1279,45 +1240,43 @@ fn token_classification_to_js(
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("span"),
-        &span_to_js_with_map(source, classification.span, source_map),
+        &span_to_js(positions, classification.span),
     );
     let _ = Reflect::set(
         &obj,
         &JsValue::from_str("enclosing_span"),
-        &span_to_js_with_map(source, classification.enclosing_span, source_map),
+        &span_to_js(positions, classification.enclosing_span),
     );
     obj.into()
 }
 
 fn syntax_ranges_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     ranges: &[SyntaxRangeTrace],
 ) -> js_sys::Array {
     let arr = js_sys::Array::new();
     for range in ranges {
-        arr.push(&syntax_range_to_js(source, source_map, range));
+        arr.push(&syntax_range_to_js(positions, range));
     }
     arr
 }
 
 fn token_classifications_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     classifications: &[TokenClassificationTrace],
 ) -> js_sys::Array {
     let arr = js_sys::Array::new();
     for classification in classifications {
-        arr.push(&token_classification_to_js(source, source_map, classification));
+        arr.push(&token_classification_to_js(positions, classification));
     }
     arr
 }
 
 fn build_token_metadata_to_js(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     semantics: &[SemanticTokenTrace],
     resolve_trace: &NameResolutionTrace,
+    output: AnalysisOutput,
 ) -> (js_sys::Array, js_sys::Array) {
     let resolutions = js_sys::Array::new();
     let hints = js_sys::Array::new();
@@ -1332,24 +1291,30 @@ fn build_token_metadata_to_js(
         let reference = ts.reference(resolve_trace);
         let selected = ts.selected_resolved_def_id.or_else(|| reference?.resolved_def_id);
         let definition = |id: usize| resolve_trace.defs.get(id)
-            .map(|def| def_trace_to_js(source, source_map, def));
+            .map(|def| def_trace_to_js(positions, def));
         let ids = js_sys::Array::new();
         let candidates = js_sys::Array::new();
         if let Some(reference) = reference {
             for &id in &reference.candidate_def_ids {
                 ids.push(&JsValue::from_f64(id as f64));
-                if let Some(def) = definition(id) {
-                    candidates.push(&def);
+                if output != AnalysisOutput::Editor {
+                    if let Some(def) = definition(id) {
+                        candidates.push(&def);
+                    }
                 }
             }
         }
         set_shared("token_index", &JsValue::from_f64(ts.token_index as f64));
         set_shared("name", &reference.map(|r| JsValue::from_str(&r.name)).unwrap_or(JsValue::NULL));
-        set_shared("ref_span", &reference.map(|r| span_to_js_with_map(source, r.span, source_map))
+        set_shared("ref_span", &reference.map(|r| span_to_js(positions, r.span))
             .unwrap_or(JsValue::NULL));
         set_shared("resolved_def_id", &selected.map(|id| JsValue::from_f64(id as f64)).unwrap_or(JsValue::NULL));
-        set_shared("resolved_definition", &selected.and_then(definition).unwrap_or(JsValue::NULL));
         set_shared("candidate_def_ids", &ids);
+        if output == AnalysisOutput::Editor {
+            resolutions.push(&resolution);
+            continue;
+        }
+        set_shared("resolved_definition", &selected.and_then(definition).unwrap_or(JsValue::NULL));
         set_shared("candidate_definitions", &candidates);
         let _ = Reflect::set(
             &item,
@@ -1370,7 +1335,7 @@ fn build_token_metadata_to_js(
             &item,
             &JsValue::from_str("expression_range"),
             &ts.expr_span
-                .map(|s| span_to_js_with_map(source, s, source_map))
+                .map(|s| span_to_js(positions, s))
                 .unwrap_or(JsValue::NULL),
         );
         let _ = Reflect::set(
@@ -1384,7 +1349,7 @@ fn build_token_metadata_to_js(
             &item,
             &JsValue::from_str("arg_range"),
             &ts.arg_span
-                .map(|s| span_to_js_with_map(source, s, source_map))
+                .map(|s| span_to_js(positions, s))
                 .unwrap_or(JsValue::NULL),
         );
         let _ = Reflect::set(
@@ -2101,12 +2066,13 @@ pub fn source_imports(source: &str) -> js_sys::Array {
 pub fn analyze_lex(source: &str) -> JsValue {
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
+    let positions = SourcePositions::new(source, ColumnUnit::UnicodeScalar);
     let out = js_sys::Object::new();
     let token_arr = js_sys::Array::new();
     for token in &lex_result.tokens {
-        token_arr.push(&token_to_js(source, token));
+        token_arr.push(&token_to_js(&positions, token));
     }
-    let diagnostics = diagnostics_to_js(source, &lex_result.diagnostics);
+    let diagnostics = diagnostics_to_js(&positions, &lex_result.diagnostics);
     let has_error = lex_result
         .diagnostics
         .iter()
@@ -2134,13 +2100,14 @@ pub fn analyze_lex(source: &str) -> JsValue {
 pub fn analyze_parse(source: &str) -> JsValue {
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
+    let positions = SourcePositions::new(source, ColumnUnit::UnicodeScalar);
     let token_arr = js_sys::Array::new();
     for token in &lex_result.tokens {
-        token_arr.push(&token_to_js(source, token));
+        token_arr.push(&token_to_js(&positions, token));
     }
-    let lex_diagnostics = diagnostics_to_js(source, &lex_result.diagnostics);
+    let lex_diagnostics = diagnostics_to_js(&positions, &lex_result.diagnostics);
     let parse_result = parse_tokens(file_id, lex_result);
-    let diagnostics = diagnostics_to_js(source, &parse_result.diagnostics);
+    let diagnostics = diagnostics_to_js(&positions, &parse_result.diagnostics);
 
     let out = js_sys::Object::new();
     let _ = Reflect::set(
@@ -2171,7 +2138,7 @@ pub fn analyze_parse(source: &str) -> JsValue {
         let _ = Reflect::set(
             &module_obj,
             &JsValue::from_str("root"),
-            &block_to_js(source, &module.root),
+            &block_to_js(&positions, &module.root),
         );
         let _ = Reflect::set(
             &module_obj,
@@ -2202,8 +2169,9 @@ pub fn analyze_name_resolution(source: &str) -> JsValue {
 pub fn analyze_name_resolution_with_options(source: &str, options: JsValue) -> JsValue {
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
+    let positions = SourcePositions::new(source, ColumnUnit::UnicodeScalar);
     let parse_result = parse_tokens(file_id, lex_result);
-    let diagnostics = diagnostics_to_js(source, &parse_result.diagnostics);
+    let diagnostics = diagnostics_to_js(&positions, &parse_result.diagnostics);
     let warn_shadow = Reflect::get(&options, &JsValue::from_str("warn_shadow"))
         .ok()
         .and_then(|v| v.as_bool())
@@ -2219,7 +2187,7 @@ pub fn analyze_name_resolution_with_options(source: &str, options: JsValue) -> J
 
     if let Some(module) = parse_result.module {
         let trace = NameResolutionTrace::analyze(&module, None, warn_shadow);
-        let payload = name_resolution_payload_to_js(source, None, &trace);
+        let payload = name_resolution_payload_to_js(&positions, &trace);
         let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(true));
         let _ = Reflect::set(&out, &JsValue::from_str("definitions"), &Reflect::get(&payload, &JsValue::from_str("definitions")).unwrap_or(JsValue::NULL));
         let _ = Reflect::set(&out, &JsValue::from_str("references"), &Reflect::get(&payload, &JsValue::from_str("references")).unwrap_or(JsValue::NULL));
@@ -2294,7 +2262,9 @@ pub fn analyze_name_resolution_with_vfs(
     match loaded {
         Ok(loaded) => {
             let trace = NameResolutionTrace::analyze(&loaded.module, Some(&loaded.source_map), warn_shadow);
-            let payload = name_resolution_payload_to_js(source, Some(&loaded.source_map), &trace);
+            let positions = SourcePositions::new(source, ColumnUnit::UnicodeScalar)
+                .with_source_map(&loaded.source_map);
+            let payload = name_resolution_payload_to_js(&positions, &trace);
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(true));
             let _ = Reflect::set(
                 &out,
@@ -2335,11 +2305,13 @@ pub fn analyze_name_resolution_with_vfs(
         }
         Err(e) => {
             let ds = loader_diagnostics(e);
+            let positions = SourcePositions::new(source, ColumnUnit::UnicodeScalar)
+                .with_source_map(loader.source_map());
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(false));
             let _ = Reflect::set(
                 &out,
                 &JsValue::from_str("diagnostics"),
-                &diagnostics_to_js_with_map(source, Some(loader.source_map()), &ds),
+                &diagnostics_to_js(&positions, &ds),
             );
             let _ = Reflect::set(&out, &JsValue::from_str("definitions"), &js_sys::Array::new());
             let _ = Reflect::set(&out, &JsValue::from_str("references"), &js_sys::Array::new());
@@ -2366,24 +2338,28 @@ pub fn analyze_name_resolution_with_vfs(
 // エディタが参照する型と、所有権や借用の検査に用いる型を同じ型検査から取得する。
 // エラーが単相化後に見つかっても、単相化前に収集した関数や式の情報は返す。
 fn check_semantics(
-    source: &str,
+    positions: &SourcePositions<'_>,
     module: &nepl_core::ast::Module,
     target: CompileTarget,
-    source_map: Option<&SourceMap>,
     diagnostics: &mut Vec<Diagnostic>,
     prepare: Option<(&js_sys::Object, TypedHirCompileOptions<'_>)>,
+    active_file: Option<FileId>,
 ) -> Option<(Vec<SemanticExprTrace>, js_sys::Array)> {
+    let source_map = positions.source_map();
     let mut analyzed = None;
     let inspect = |hir_module: &nepl_core::hir::HirModule, types: &nepl_core::types::TypeCtx| {
         let mut exprs = Vec::new();
         let functions = js_sys::Array::new();
         for f in &hir_module.functions {
+            if active_file.is_some_and(|file| f.span.file_id != file) {
+                continue;
+            }
             let object = js_sys::Object::new();
             let _ = Reflect::set(&object, &JsValue::from_str("name"), &JsValue::from_str(&f.name));
             let _ = Reflect::set(
                 &object,
                 &JsValue::from_str("span"),
-                &span_to_js_with_map(source, f.span, source_map),
+                &span_to_js(positions, f.span),
             );
             let _ = Reflect::set(
                 &object,
@@ -2426,10 +2402,11 @@ fn check_semantics(
 pub fn analyze_semantics(source: &str) -> JsValue {
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
+    let positions = SourcePositions::new(source, ColumnUnit::UnicodeScalar);
     let tokens = lex_result.tokens.clone();
     let token_arr = js_sys::Array::new();
     for token in &tokens {
-        token_arr.push(&token_to_js(source, token));
+        token_arr.push(&token_to_js(&positions, token));
     }
 
     let parse_result = parse_tokens(file_id, lex_result);
@@ -2448,14 +2425,14 @@ pub fn analyze_semantics(source: &str) -> JsValue {
 
     if let Some(module) = &parse_result.module {
         let resolve_trace = NameResolutionTrace::analyze(module, None, true);
-        let resolve_payload = name_resolution_payload_to_js(source, None, &resolve_trace);
+        let resolve_payload = name_resolution_payload_to_js(&positions, &resolve_trace);
         let syntax_ranges = collect_syntax_ranges(module);
         let mut token_classifications =
             build_token_classifications(&tokens, &syntax_ranges, &resolve_trace);
         let _ = Reflect::set(
             &out,
             &JsValue::from_str("syntax_ranges"),
-            &syntax_ranges_to_js(source, None, &syntax_ranges),
+            &syntax_ranges_to_js(&positions, &syntax_ranges),
         );
         let (target, mut target_diags) = resolve_target_for_analysis(module);
         has_error |= target_diags
@@ -2463,21 +2440,21 @@ pub fn analyze_semantics(source: &str) -> JsValue {
             .any(|d| matches!(d.severity, Severity::Error));
         all_diags.append(&mut target_diags);
 
-        let analyzed = check_semantics(source, module, target, None, &mut all_diags, None);
+        let analyzed = check_semantics(&positions, module, target, &mut all_diags, None, None);
         has_error |= all_diags.iter().any(|d| matches!(d.severity, Severity::Error));
-        let diagnostics = diagnostics_to_js(source, &all_diags);
+        let diagnostics = diagnostics_to_js(&positions, &all_diags);
         let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
 
         if let Some((exprs, function_arr)) = analyzed {
             let expr_arr = js_sys::Array::new();
             for ex in &exprs {
-                expr_arr.push(&semantic_expr_to_js(source, None, ex));
+                expr_arr.push(&semantic_expr_to_js(&positions, ex));
             }
 
             let token_semantics = build_token_semantics(&tokens, &exprs, &resolve_trace);
             let token_sem_arr = js_sys::Array::new();
             for ts in &token_semantics {
-                token_sem_arr.push(&semantic_token_to_js(source, None, ts));
+                token_sem_arr.push(&semantic_token_to_js(&positions, ts));
             }
             add_typed_callee_token_classifications(
                 &tokens,
@@ -2486,7 +2463,7 @@ pub fn analyze_semantics(source: &str) -> JsValue {
                 &mut token_classifications,
             );
             let (token_res_arr, token_hint_arr) =
-                build_token_metadata_to_js(source, None, &token_semantics, &resolve_trace);
+                build_token_metadata_to_js(&positions, &token_semantics, &resolve_trace, AnalysisOutput::Inspect);
 
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(!has_error));
             let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &expr_arr);
@@ -2511,11 +2488,11 @@ pub fn analyze_semantics(source: &str) -> JsValue {
         let _ = Reflect::set(
             &out,
             &JsValue::from_str("token_classifications"),
-            &token_classifications_to_js(source, None, &token_classifications),
+            &token_classifications_to_js(&positions, &token_classifications),
         );
     } else {
         let token_classifications = build_lexical_token_classifications(&tokens);
-        let diagnostics = diagnostics_to_js(source, &all_diags);
+        let diagnostics = diagnostics_to_js(&positions, &all_diags);
         let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
         let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(false));
         let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &js_sys::Array::new());
@@ -2532,7 +2509,7 @@ pub fn analyze_semantics(source: &str) -> JsValue {
         let _ = Reflect::set(
             &out,
             &JsValue::from_str("token_classifications"),
-            &token_classifications_to_js(source, None, &token_classifications),
+            &token_classifications_to_js(&positions, &token_classifications),
         );
     }
 
@@ -2570,7 +2547,7 @@ struct EditorSession<'a> {
     loader: &'a mut LoaderSessionCache,
     resources: &'a mut ResourceSummaryValueCache,
     code: &'a mut nepl_core::codegen_wasm::WasmCodeCache,
-    prepare_wasm: bool,
+    output: AnalysisOutput,
     timings: CompileStageTimings,
     status: &'static str,
 }
@@ -2623,10 +2600,11 @@ fn analyze_vfs(
 
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
+    let positions = SourcePositions::new(source, ColumnUnit::UnicodeScalar);
     let tokens = lex_result.tokens;
     let token_arr = js_sys::Array::new();
     for token in &tokens {
-        token_arr.push(&token_to_js(source, token));
+        token_arr.push(&token_to_js(&positions, token));
     }
     let _ = Reflect::set(&out, &JsValue::from_str("tokens"), &token_arr);
 
@@ -2644,7 +2622,9 @@ fn analyze_vfs(
                     all_diags.push(diagnostic);
                 }
             }
-            let diagnostics = diagnostics_to_js_with_map(source, Some(loader.source_map()), &all_diags);
+            let classifications = token_classifications_to_js(&positions, &token_classifications);
+            let positions = positions.with_source_map(loader.source_map());
+            let diagnostics = diagnostics_to_js(&positions, &all_diags);
             let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(false));
             let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &js_sys::Array::new());
@@ -2661,7 +2641,7 @@ fn analyze_vfs(
             let _ = Reflect::set(
                 &out,
                 &JsValue::from_str("token_classifications"),
-                &token_classifications_to_js(source, None, &token_classifications),
+                &classifications,
             );
             return out.into();
         }
@@ -2669,18 +2649,26 @@ fn analyze_vfs(
 
     let module = &loaded.module;
     let source_map = &loaded.source_map;
+    let positions = positions.with_source_map(source_map);
 
+    let output = session.as_ref().map_or(AnalysisOutput::Inspect, |s| s.output);
+    let active_file = (output == AnalysisOutput::Editor).then_some(file_id);
     let resolution_start = session.as_ref().map(|_| compile_stage_now_ms());
     let resolve_trace = NameResolutionTrace::analyze(module, Some(source_map), true);
-    let resolve_payload = name_resolution_payload_to_js(source, Some(source_map), &resolve_trace);
+    let resolve_payload = match active_file {
+        Some(file) => editor::names(&positions, &resolve_trace, file),
+        None => name_resolution_payload_to_js(&positions, &resolve_trace),
+    };
     let syntax_ranges = collect_syntax_ranges(module);
     let mut token_classifications =
         build_token_classifications(&tokens, &syntax_ranges, &resolve_trace);
-    let _ = Reflect::set(
-        &out,
-        &JsValue::from_str("syntax_ranges"),
-        &syntax_ranges_to_js(source, Some(source_map), &syntax_ranges),
-    );
+    if active_file.is_none() {
+        let _ = Reflect::set(
+            &out,
+            &JsValue::from_str("syntax_ranges"),
+            &syntax_ranges_to_js(&positions, &syntax_ranges),
+        );
+    }
     let (target, mut target_diags) = resolve_target_for_analysis(module);
     has_error |= target_diags
         .iter()
@@ -2688,7 +2676,7 @@ fn analyze_vfs(
     all_diags.append(&mut target_diags);
 
     // 実行対象が明示された文書だけを準備する。ライブラリの編集中は診断と補完を返す。
-    let prepare = session.as_ref().is_some_and(|s| s.prepare_wasm)
+    let prepare = output.prepares_code()
         && !has_error && !matches!(target, CompileTarget::Llvm)
         && module.directives.iter().any(|d| matches!(d, Directive::Entry { .. }));
     if let (Some(s), Some(start)) = (session.as_deref_mut(), resolution_start) {
@@ -2718,7 +2706,7 @@ fn analyze_vfs(
         (&out, options)
     });
     let analyzed = check_semantics(
-        source, module, target, Some(source_map), &mut all_diags, preparation,
+        &positions, module, target, &mut all_diags, preparation, active_file,
     );
     has_error |= all_diags.iter().any(|d| matches!(d.severity, Severity::Error));
     if !has_error && analyzed.is_some() {
@@ -2726,19 +2714,21 @@ fn analyze_vfs(
             s.status = if prepare { "prepared" } else { "analyzed" };
         }
     }
-    let diagnostics = diagnostics_to_js_with_map(source, Some(source_map), &all_diags);
+    let diagnostics = diagnostics_to_js(&positions, &all_diags);
     let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
 
     if let Some((exprs, function_arr)) = analyzed {
         let expr_arr = js_sys::Array::new();
-        for ex in &exprs {
-            expr_arr.push(&semantic_expr_to_js(source, Some(source_map), ex));
+        if active_file.is_none() {
+            for ex in &exprs {
+                expr_arr.push(&semantic_expr_to_js(&positions, ex));
+            }
         }
 
         let token_semantics = build_token_semantics(&tokens, &exprs, &resolve_trace);
         let token_sem_arr = js_sys::Array::new();
         for ts in &token_semantics {
-            token_sem_arr.push(&semantic_token_to_js(source, Some(source_map), ts));
+            token_sem_arr.push(&semantic_token_to_js(&positions, ts));
         }
         add_typed_callee_token_classifications(
             &tokens,
@@ -2747,7 +2737,7 @@ fn analyze_vfs(
             &mut token_classifications,
         );
         let (token_res_arr, token_hint_arr) =
-            build_token_metadata_to_js(source, Some(source_map), &token_semantics, &resolve_trace);
+            build_token_metadata_to_js(&positions, &token_semantics, &resolve_trace, output);
 
         let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(!has_error));
         let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &expr_arr);
@@ -2772,7 +2762,7 @@ fn analyze_vfs(
     let _ = Reflect::set(
         &out,
         &JsValue::from_str("token_classifications"),
-        &token_classifications_to_js(source, Some(source_map), &token_classifications),
+        &token_classifications_to_js(&positions, &token_classifications),
     );
 
     out.into()
@@ -5464,7 +5454,7 @@ impl CompilerSession {
         source: &str,
         vfs: JsValue,
     ) -> JsValue {
-        self.analyze_document(entry_path, source, vfs, false)
+        self.analyze_document(entry_path, source, vfs, AnalysisOutput::Inspect)
     }
 
     /// 未保存の入力を含む文書を解析し、実行可能な場合に限り同じ入力の Wasm を返す。
@@ -5474,7 +5464,18 @@ impl CompilerSession {
         source: &str,
         vfs: JsValue,
     ) -> JsValue {
-        self.analyze_document(entry_path, source, vfs, true)
+        self.analyze_document(entry_path, source, vfs, AnalysisOutput::Prepare)
+    }
+
+    /// 編集中のファイルの参照、型、診断と、同じ入力から生成した Wasm を返す。
+    /// 候補は定義 ID で参照する。依存先の式木や参照一覧は転送しない。
+    pub fn analyze_editor_with_vfs(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: JsValue,
+    ) -> JsValue {
+        self.analyze_document(entry_path, source, vfs, AnalysisOutput::Editor)
     }
 
     fn analyze_document(
@@ -5482,7 +5483,7 @@ impl CompilerSession {
         entry_path: &str,
         source: &str,
         vfs: JsValue,
-        prepare_wasm: bool,
+        output: AnalysisOutput,
     ) -> JsValue {
         self.compiled_output_cache.borrow_mut().detach_generation();
         self.reset_last_nepl_meta_materialized_compile_stats();
@@ -5492,7 +5493,7 @@ impl CompilerSession {
             loader: &mut self.loader_cache.borrow_mut(),
             resources: &mut self.resource_summary_value_cache.borrow_mut(),
             code: &mut self.nepl_obj_direct_call_fragment_store.borrow_mut().code,
-            prepare_wasm,
+            output,
             timings: CompileStageTimings::new(),
             status: "failed",
         };

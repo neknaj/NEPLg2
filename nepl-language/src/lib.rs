@@ -15,7 +15,7 @@ use nepl_core::diagnostic::{Diagnostic, Severity};
 use nepl_core::diagnostic_codes::{DiagnosticCode, LoaderDiagnosticCode};
 use nepl_core::hir::HirModule;
 use nepl_core::lexer::{lex, Token, TokenKind};
-use nepl_core::loader::{LoadResult, Loader, LoaderError, SourceMap};
+use nepl_core::loader::{LoadResult, Loader, LoaderError};
 use nepl_core::nm::Document as NmDocument;
 use nepl_core::parser::parse_tokens;
 use nepl_core::name_trace::{NameDefTrace, NameRefTrace, NameResolutionTrace, NameShadowTrace};
@@ -23,6 +23,7 @@ use nepl_core::semantic_trace::{
     build_token_semantics, collect_semantic_expr_from_line, token_is_path_namespace_segment,
     SemanticExprTrace, SemanticTokenTrace,
 };
+use nepl_core::source_map::{ColumnUnit, SourcePositions};
 use nepl_core::span::{FileId, Span};
 use nepl_core::typecheck::typecheck;
 use nepl_core::types::TypeCtx;
@@ -277,7 +278,8 @@ pub fn load_inline_module_with_provider(
 pub fn analyze_lex(source: &str) -> LexAnalysis {
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
-    let diagnostics = diagnostics_to_editor(source, None, &lex_result.diagnostics);
+    let positions = SourcePositions::new(source, ColumnUnit::Utf16);
+    let diagnostics = diagnostics_to_editor(&positions, &lex_result.diagnostics);
     let ok = !lex_result
         .diagnostics
         .iter()
@@ -285,7 +287,7 @@ pub fn analyze_lex(source: &str) -> LexAnalysis {
     LexAnalysis {
         ok,
         indent_width: lex_result.indent_width,
-        tokens: tokens_to_editor(source, None, &lex_result.tokens),
+        tokens: tokens_to_editor(&positions, &lex_result.tokens),
         diagnostics,
     }
 }
@@ -296,13 +298,13 @@ pub fn analyze_name_resolution(
 ) -> NameResolutionAnalysis {
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
+    let positions = SourcePositions::new(source, ColumnUnit::Utf16);
     let parse_result = parse_tokens(file_id, lex_result);
     match parse_result.module {
         Some(module) => {
             let trace = NameResolutionTrace::analyze(&module, None, options.warn_shadow);
             name_resolution_to_editor(
-                source,
-                None,
+                &positions,
                 !parse_result
                     .diagnostics
                     .iter()
@@ -312,8 +314,7 @@ pub fn analyze_name_resolution(
             )
         }
         None => empty_name_resolution(
-            source,
-            None,
+            &positions,
             false,
             &parse_result.diagnostics,
             options.warn_shadow,
@@ -327,18 +328,19 @@ pub fn analyze_loaded_name_resolution(
     options: NameResolutionOptions,
 ) -> NameResolutionAnalysis {
     let trace = NameResolutionTrace::analyze(&loaded.module, Some(&loaded.source_map), options.warn_shadow);
-    name_resolution_to_editor(source, Some(&loaded.source_map), true, &[], &trace)
+    let positions = SourcePositions::new(source, ColumnUnit::Utf16).with_source_map(&loaded.source_map);
+    name_resolution_to_editor(&positions, true, &[], &trace)
 }
 
 pub fn analyze_semantics(source: &str) -> SemanticsAnalysis {
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
+    let positions = SourcePositions::new(source, ColumnUnit::Utf16);
     let tokens = lex_result.tokens.clone();
-    let token_infos = tokens_to_editor(source, None, &tokens);
+    let token_infos = tokens_to_editor(&positions, &tokens);
     let parse_result = parse_tokens(file_id, lex_result);
     analyze_semantics_from_parts(
-        source,
-        None,
+        &positions,
         tokens,
         token_infos,
         parse_result.module,
@@ -362,10 +364,10 @@ fn analyze_loaded_in_scope(
     scope: AnalysisScope,
 ) -> SemanticsAnalysis {
     let lex_result = lex(FileId(0), source);
-    let token_infos = tokens_to_editor(source, Some(&loaded.source_map), &lex_result.tokens);
+    let positions = SourcePositions::new(source, ColumnUnit::Utf16).with_source_map(&loaded.source_map);
+    let token_infos = tokens_to_editor(&positions, &lex_result.tokens);
     analyze_semantics_from_loaded(
-        source,
-        Some(&loaded.source_map),
+        &positions,
         lex_result.tokens,
         token_infos,
         &loaded.module,
@@ -375,8 +377,7 @@ fn analyze_loaded_in_scope(
 }
 
 fn analyze_semantics_from_parts(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     tokens: Vec<Token>,
     token_infos: Vec<TokenInfo>,
     module: Option<Module>,
@@ -386,13 +387,13 @@ fn analyze_semantics_from_parts(
         let token_classifications = build_lexical_token_classifications(&tokens)
             .iter()
             .map(|classification| {
-                token_classification_to_editor(source, source_map, classification)
+                token_classification_to_editor(positions, classification)
             })
             .collect::<Vec<_>>();
         return SemanticsAnalysis {
             ok: false,
             tokens: token_infos,
-            diagnostics: diagnostics_to_editor(source, source_map, &diagnostics),
+            diagnostics: diagnostics_to_editor(positions, &diagnostics),
             expressions: Vec::new(),
             token_semantics: Vec::new(),
             token_hints: Vec::new(),
@@ -405,8 +406,7 @@ fn analyze_semantics_from_parts(
     };
 
     analyze_semantics_from_loaded(
-        source,
-        source_map,
+        positions,
         tokens,
         token_infos,
         &module,
@@ -416,8 +416,7 @@ fn analyze_semantics_from_parts(
 }
 
 fn analyze_semantics_from_loaded(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     tokens: Vec<Token>,
     token_infos: Vec<TokenInfo>,
     module: &Module,
@@ -429,6 +428,7 @@ fn analyze_semantics_from_loaded(
         .iter()
         .any(|d| matches!(d.severity, Severity::Error));
 
+    let source_map = positions.source_map();
     let resolve_trace = NameResolutionTrace::analyze(module, source_map, true);
     let mut syntax_ranges = collect_syntax_ranges(module);
     if scope == AnalysisScope::Entry {
@@ -451,15 +451,14 @@ fn analyze_semantics_from_loaded(
     all_diags.extend(tc.diagnostics.clone());
 
     build_semantics_output(
-        source,
-        source_map,
+        positions,
         token_infos,
         &tokens,
         &resolve_trace,
         scope,
         tc.module.as_ref(),
         &tc.types,
-        diagnostics_to_editor(source, source_map, &all_diags),
+        diagnostics_to_editor(positions, &all_diags),
         !has_error,
         syntax_ranges,
         token_classifications,
@@ -467,8 +466,7 @@ fn analyze_semantics_from_loaded(
 }
 
 fn build_semantics_output(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     token_infos: Vec<TokenInfo>,
     tokens: &[Token],
     resolve_trace: &NameResolutionTrace,
@@ -483,17 +481,17 @@ fn build_semantics_output(
     // 開いている文書だけを表示する場合も、参照先を選ぶ段階では全定義を使う。
     // 依存先の全参照と説明文の展開は、全体の索引を求められた場合に限る。
     let name_resolution = (scope == AnalysisScope::Full)
-        .then(|| name_resolution_to_editor(source, source_map, true, &[], resolve_trace));
+        .then(|| name_resolution_to_editor(positions, true, &[], resolve_trace));
     let syntax_range_infos = syntax_ranges
         .iter()
-        .map(|range| syntax_range_to_editor(source, source_map, range))
+        .map(|range| syntax_range_to_editor(positions, range))
         .collect::<Vec<_>>();
 
     let Some(hir_module) = hir_module else {
         let token_classification_infos = token_classifications
             .iter()
             .map(|classification| {
-                token_classification_to_editor(source, source_map, classification)
+                token_classification_to_editor(positions, classification)
             })
             .collect::<Vec<_>>();
         return SemanticsAnalysis {
@@ -519,7 +517,7 @@ fn build_semantics_output(
         }
         functions.push(SemanticFunctionInfo {
             name: function.name.clone(),
-            range: range_from_span(source, source_map, function.span),
+            range: range_from_span(positions, function.span),
             signature: types.type_to_string(function.func_ty),
         });
         if let nepl_core::hir::HirBody::Block(body) = &function.body {
@@ -535,13 +533,13 @@ fn build_semantics_output(
             id: expr.id,
             function_name: expr.function_name.clone(),
             kind: expr.kind,
-            range: range_from_span(source, source_map, expr.span),
+            range: range_from_span(positions, expr.span),
             inferred_type: expr.ty.clone(),
             parent_id: expr.parent_id,
             argument_ranges: expr
                 .arg_spans
                 .iter()
-                .map(|span| range_from_span(source, source_map, *span))
+                .map(|span| range_from_span(positions, *span))
                 .collect(),
         })
         .collect::<Vec<_>>();
@@ -555,15 +553,14 @@ fn build_semantics_output(
     );
     let token_classification_infos = token_classifications
         .iter()
-        .map(|classification| token_classification_to_editor(source, source_map, classification))
+        .map(|classification| token_classification_to_editor(positions, classification))
         .collect::<Vec<_>>();
     let token_semantics = token_semantics_trace
         .iter()
-        .map(|item| semantic_token_to_editor(source, source_map, item))
+        .map(|item| semantic_token_to_editor(positions, item))
         .collect::<Vec<_>>();
     let (token_resolution, token_hints) = build_token_metadata(
-        source,
-        source_map,
+        positions,
         &token_semantics_trace,
         resolve_trace,
     );
@@ -584,8 +581,7 @@ fn build_semantics_output(
 }
 
 fn build_token_metadata(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     tokens: &[SemanticTokenTrace],
     trace: &NameResolutionTrace,
 ) -> (Vec<NameReferenceInfo>, Vec<TokenHintInfo>) {
@@ -594,8 +590,7 @@ fn build_token_metadata(
     for token in tokens {
         let reference = token.reference(trace).map(|name| {
             ref_trace_to_editor(
-                source,
-                source_map,
+                positions,
                 name,
                 &trace.defs,
                 token.selected_resolved_def_id,
@@ -605,9 +600,9 @@ fn build_token_metadata(
             token_index: token.token_index,
             inferred_expr_id: token.inferred_expr_id,
             inferred_type: token.inferred_type.clone(),
-            expression_range: token.expr_span.map(|span| range_from_span(source, source_map, span)),
+            expression_range: token.expr_span.map(|span| range_from_span(positions, span)),
             arg_index: token.arg_index,
-            arg_range: token.arg_span.map(|span| range_from_span(source, source_map, span)),
+            arg_range: token.arg_span.map(|span| range_from_span(positions, span)),
             name: reference.as_ref().map(|r| r.name.clone()),
             ref_range: reference.as_ref().map(|r| r.range.clone()),
             resolved_def_id: reference.as_ref().and_then(|r| r.resolved_def_id),
@@ -623,8 +618,7 @@ fn build_token_metadata(
 }
 
 fn tokens_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     tokens: &[Token],
 ) -> Vec<TokenInfo> {
     tokens
@@ -633,14 +627,13 @@ fn tokens_to_editor(
             kind: token_kind_name(&token.kind).to_string(),
             value: token_value(&token.kind),
             debug: format!("{:?}", token.kind),
-            range: range_from_span(source, source_map, token.span),
+            range: range_from_span(positions, token.span),
         })
         .collect()
 }
 
 fn diagnostics_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     diagnostics: &[Diagnostic],
 ) -> Vec<EditorDiagnostic> {
     diagnostics
@@ -652,12 +645,12 @@ fn diagnostics_to_editor(
             message: diagnostic.message.clone(),
             notes: diagnostic.notes.clone(),
             helps: diagnostic.helps.clone(),
-            range: range_from_span(source, source_map, diagnostic.primary.span),
+            range: range_from_span(positions, diagnostic.primary.span),
             secondary: diagnostic
                 .secondary
                 .iter()
                 .map(|label| EditorLabel {
-                    range: range_from_span(source, source_map, label.span),
+                    range: range_from_span(positions, label.span),
                     message: label.message.clone(),
                 })
                 .collect(),
@@ -666,15 +659,14 @@ fn diagnostics_to_editor(
 }
 
 fn empty_name_resolution(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     ok: bool,
     diagnostics: &[Diagnostic],
     warn_shadow: bool,
 ) -> NameResolutionAnalysis {
     NameResolutionAnalysis {
         ok,
-        diagnostics: diagnostics_to_editor(source, source_map, diagnostics),
+        diagnostics: diagnostics_to_editor(positions, diagnostics),
         definitions: Vec::new(),
         references: Vec::new(),
         shadows: Vec::new(),
@@ -689,8 +681,7 @@ fn empty_name_resolution(
 }
 
 fn name_resolution_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     ok: bool,
     diagnostics: &[Diagnostic],
     trace: &NameResolutionTrace,
@@ -698,23 +689,23 @@ fn name_resolution_to_editor(
     let definitions = trace
         .defs
         .iter()
-        .map(|definition| def_trace_to_editor(source, source_map, definition))
+        .map(|definition| def_trace_to_editor(positions, definition))
         .collect::<Vec<_>>();
     let references = trace
         .refs
         .iter()
-        .map(|reference| ref_trace_to_editor(source, source_map, reference, &trace.defs, None))
+        .map(|reference| ref_trace_to_editor(positions, reference, &trace.defs, None))
         .collect::<Vec<_>>();
     let shadows = trace
         .shadows
         .iter()
-        .map(|shadow| shadow_trace_to_editor(source, source_map, shadow))
+        .map(|shadow| shadow_trace_to_editor(positions, shadow))
         .collect::<Vec<_>>();
     let shadow_diagnostics = trace
         .shadows
         .iter()
         .filter(|shadow| matches!(shadow.severity, "warning" | "info"))
-        .map(|shadow| shadow_trace_to_editor(source, source_map, shadow))
+        .map(|shadow| shadow_trace_to_editor(positions, shadow))
         .collect::<Vec<_>>();
 
     let mut by_name = BTreeMap::<String, NameIndexEntry>::new();
@@ -741,7 +732,7 @@ fn name_resolution_to_editor(
 
     NameResolutionAnalysis {
         ok,
-        diagnostics: diagnostics_to_editor(source, source_map, diagnostics),
+        diagnostics: diagnostics_to_editor(positions, diagnostics),
         definitions,
         references,
         shadows,
@@ -756,15 +747,14 @@ fn name_resolution_to_editor(
 }
 
 fn def_trace_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     definition: &NameDefTrace,
 ) -> NameDefinitionInfo {
     NameDefinitionInfo {
         id: definition.id,
         name: definition.name.clone(),
         kind: definition.kind,
-        range: range_from_span(source, source_map, definition.span),
+        range: range_from_span(positions, definition.span),
         scope_depth: definition.scope_depth,
         doc: definition.doc.clone(),
         doc_ast: definition
@@ -775,8 +765,7 @@ fn def_trace_to_editor(
 }
 
 fn ref_trace_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     reference: &NameRefTrace,
     definitions: &[NameDefTrace],
     selected: Option<usize>,
@@ -784,31 +773,30 @@ fn ref_trace_to_editor(
     let resolved_def_id = selected.or(reference.resolved_def_id);
     NameReferenceInfo {
         name: reference.name.clone(),
-        range: range_from_span(source, source_map, reference.span),
+        range: range_from_span(positions, reference.span),
         scope_depth: reference.scope_depth,
         resolved_def_id,
         candidate_def_ids: reference.candidate_def_ids.clone(),
         resolved_definition: resolved_def_id
             .and_then(|id| definitions.get(id))
-            .map(|definition| def_trace_to_editor(source, source_map, definition)),
+            .map(|definition| def_trace_to_editor(positions, definition)),
         candidate_definitions: reference
             .candidate_def_ids
             .iter()
             .filter_map(|id| definitions.get(*id))
-            .map(|definition| def_trace_to_editor(source, source_map, definition))
+            .map(|definition| def_trace_to_editor(positions, definition))
             .collect(),
     }
 }
 
 fn shadow_trace_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     shadow: &NameShadowTrace,
 ) -> NameShadowInfo {
     NameShadowInfo {
         name: shadow.name.clone(),
         event_kind: shadow.event_kind,
-        range: range_from_span(source, source_map, shadow.span),
+        range: range_from_span(positions, shadow.span),
         scope_depth: shadow.scope_depth,
         selected_def_id: shadow.selected_def_id,
         shadowed_def_ids: shadow.shadowed_def_ids.clone(),
@@ -818,13 +806,12 @@ fn shadow_trace_to_editor(
 }
 
 fn semantic_token_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     item: &SemanticTokenTrace,
 ) -> SemanticTokenInfo {
     let expression_range = item
         .expr_span
-        .map(|span| range_from_span(source, source_map, span));
+        .map(|span| range_from_span(positions, span));
     SemanticTokenInfo {
         token_index: item.token_index,
         inferred_expr_id: item.inferred_expr_id,
@@ -835,55 +822,47 @@ fn semantic_token_to_editor(
         arg_index: item.arg_index,
         arg_span: item
             .arg_span
-            .map(|span| range_from_span(source, source_map, span)),
+            .map(|span| range_from_span(positions, span)),
         arg_range: item
             .arg_span
-            .map(|span| range_from_span(source, source_map, span)),
+            .map(|span| range_from_span(positions, span)),
     }
 }
 
 fn syntax_range_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     item: &SyntaxRangeTrace,
 ) -> SyntaxRangeInfo {
     SyntaxRangeInfo {
         kind: item.kind,
         role: item.role,
-        range: range_from_span(source, source_map, item.span),
+        range: range_from_span(positions, item.span),
         inner_range: item
             .inner_span
-            .map(|span| range_from_span(source, source_map, span)),
+            .map(|span| range_from_span(positions, span)),
     }
 }
 
 fn token_classification_to_editor(
-    source: &str,
-    source_map: Option<&SourceMap>,
+    positions: &SourcePositions<'_>,
     item: &TokenClassificationTrace,
 ) -> TokenClassificationInfo {
     TokenClassificationInfo {
         token_index: item.token_index,
         category: item.category,
         role: item.role,
-        range: range_from_span(source, source_map, item.span),
-        enclosing_range: range_from_span(source, source_map, item.enclosing_span),
+        range: range_from_span(positions, item.span),
+        enclosing_range: range_from_span(positions, item.enclosing_span),
     }
 }
 
-fn range_from_span(source: &str, source_map: Option<&SourceMap>, span: Span) -> TextRange {
+fn range_from_span(positions: &SourcePositions<'_>, span: Span) -> TextRange {
     let file_id = span.file_id.0;
-    let path = source_map.and_then(|map| {
+    let path = positions.source_map().and_then(|map| {
         map.path(span.file_id)
             .map(|path| PathBuf::from(path.as_str()))
     });
-    let text = source_map
-        .and_then(|map| map.get(span.file_id))
-        .unwrap_or(source);
-
-    let start = line_col_in_text(text, span.start);
-    let end = line_col_in_text(text, span.end);
-
+    let (start, end) = positions.span(span);
     TextRange {
         file_id,
         path,
@@ -898,23 +877,6 @@ fn range_from_span(source: &str, source_map: Option<&SourceMap>, span: Span) -> 
             column: end.1,
         },
     }
-}
-
-fn line_col_in_text(source: &str, byte: u32) -> (usize, usize) {
-    let mut line = 0usize;
-    let mut column = 0usize;
-    for (offset, ch) in source.char_indices() {
-        if offset >= byte as usize {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            column = 0;
-        } else {
-            column += ch.len_utf16();
-        }
-    }
-    (line, column)
 }
 
 fn token_kind_name(kind: &TokenKind) -> &'static str {

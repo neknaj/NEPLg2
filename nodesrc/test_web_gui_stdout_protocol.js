@@ -58,6 +58,24 @@ async function runWebGuiStdoutProtocolRegression() {
     assert.equal(events[1].timerId, 1);
     assert.equal(events[1].intervalMs, 16);
 
+    const begin = "NEPLG2_GUI_FRAME_BEGIN 2 1280 720 Life\n";
+    const end = "NEPLG2_GUI_FRAME_END\n";
+    const timer = interval => `NEPLG2_GUI_ANIMATE_MS 2 1 ${interval}\n`;
+    for (const interval of [0, 120]) {
+        parser.reset();
+        const output = begin + end + timer(interval);
+        for (let i = 0; i <= output.length; i++) {
+            const parts = [...parser.pushText(output.slice(0, i)), ...parser.pushText(output.slice(i)), ...parser.flush()];
+            assert.deepEqual(parts.map(part => part.kind), ["frame", "animation-timer"]);
+            assert.equal(parts[0].frame.windowId, 2);
+            assert.deepEqual(parts[1], { kind: "animation-timer", windowId: 2, timerId: 1, intervalMs: interval });
+        }
+        const invalid = parser.pushText(begin + timer(interval) + end);
+        assert.deepEqual(invalid.map(part => part.error.kind), ["invalid-frame-state", "invalid-frame-state"]);
+        assert.equal(invalid[0].error.expected, "NEPLG2_GUI_FRAME_END");
+        assert.equal(invalid[0].error.actual, "NEPLG2_GUI_ANIMATE_MS");
+    }
+
     parser.reset();
     events = [
         ...parser.pushText("NEPLG2_GUI_FRAME_BEGIN 2 10"),
@@ -233,6 +251,7 @@ async function runWebGuiStdoutProtocolRegression() {
             "NEPL stdout GUI protocol decodes rgba row payloads as typed raster commands",
             "NEPL stdout GUI protocol decodes action hit targets without drawing simulation",
             "NEPL stdout GUI protocol decodes session state and animation timer events",
+            "タイマーの設定と停止はフレームの完了後に受理し、描画中の要求は拒否する",
             "protocol errors are explicit discriminated error values",
             "Web shell presents NEPL-emitted frames without TS example simulation",
         ],

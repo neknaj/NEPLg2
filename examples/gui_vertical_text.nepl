@@ -1,7 +1,7 @@
 //: # 星空観察会の案内
 //: 左に横書きの会場と定員、右に縦書きの案内と集合時刻を描く。
 //: 改行すると横書きは下へ、縦書きは左へ進む。定員と時刻は整数のまま渡す。
-//: Web ではウィンドウを閉じるか端末で Enter を押して終了する。
+//: Web ではウィンドウの閉鎖要求を受け取ると終了する。
 //: CLI で --once を指定すると、描画命令を一度出力して終了する。
 
 #entry main
@@ -14,9 +14,12 @@
 #import "core/option" as { Option }
 #import "core/result" as *
 #import "core/str" as { eq }
+#import "platforms/gui/web/input" as { wait_for_close }
 #import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as { cliarg_get }
-#import "std/stdio/read/text" as { stdio_read_line_result }
+
+fn main_window %fn void i32 \void:
+    1
 
 fn rgb %fn i32 fn i32 fn i32 Rgba8888 \red\green\blue:
     let r %u8 cast red
@@ -66,7 +69,7 @@ fn meeting %impure fn unit Result unit GuiError \_:
 
 //: 直前の命令が成功したときだけ、次の命令を出力する。
 fn poster %impure fn void Result unit GuiError \void:
-    gui_web_stdout_frame_begin 1 520 292 "星空観察会"
+    gui_web_stdout_frame_begin main_window 520 292 "星空観察会"
     |> and_then @panels
     |> and_then @heading
     |> and_then @location
@@ -88,6 +91,6 @@ fn main %impure fn void i32 \void:
             if once:
                 then: 0
                 else:
-                    match stdio_read_line_result:
+                    match wait_for_close main_window:
                         Result::Ok _: 0
                         Result::Err _: 2

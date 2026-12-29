@@ -119,7 +119,13 @@ export function queueGuiWebInputEvent(input: unknown): GuiWebInputResult<'queued
     if (event.kind === 'err') {
         return event;
     }
-    inputEvents = guiWebInputEventsWithQueuedEvent(inputEvents, event.value);
+    // 受信済みの配列は takeGuiWebInputEvents がキューから切り離して返す。
+    const last = inputEvents[inputEvents.length - 1];
+    if (last && replacesLastInput(last, event.value)) {
+        inputEvents[inputEvents.length - 1] = event.value;
+    } else {
+        inputEvents.push(event.value);
+    }
     notifyGuiWebInputEventListeners(event.value);
     return { kind: 'ok', value: 'queued' };
 }
@@ -183,92 +189,24 @@ export function decodeGuiWebInputEvent(input: unknown): GuiWebInputResult<GuiWeb
     return err('invalid-input-event', '$.kind', 'action, pointer, keyboard, text-input, window, or timer', kind.value);
 }
 
-function guiWebInputEventsWithQueuedEvent(events: GuiWebInputEvent[], event: GuiWebInputEvent): GuiWebInputEvent[] {
-    if (event.kind === 'pointer' && event.pointerKind === 'move') {
-        return guiWebInputEventsWithPointerMove(events, event);
+function replacesLastInput(last: GuiWebInputEvent, event: GuiWebInputEvent): boolean {
+    if (last.windowId !== event.windowId) return false;
+    switch (event.kind) {
+        case 'pointer':
+            return event.pointerKind === 'move'
+                && last.kind === 'pointer'
+                && last.pointerKind === 'move'
+                && last.pointerId === event.pointerId
+                && last.button === event.button;
+        case 'timer':
+            return last.kind === 'timer' && last.timerId === event.timerId;
+        case 'window':
+            return event.windowKind !== 'close-requested'
+                && last.kind === 'window'
+                && last.windowKind === event.windowKind;
+        default:
+            return false;
     }
-    if (event.kind === 'timer') {
-        return guiWebInputEventsWithTimer(events, event);
-    }
-    if (event.kind === 'window' && event.windowKind !== 'close-requested') {
-        return guiWebInputEventsWithWindowState(events, event);
-    }
-    return [
-        ...events,
-        event,
-    ];
-}
-
-function guiWebInputEventsWithPointerMove(
-    events: GuiWebInputEvent[],
-    event: Extract<GuiWebInputEvent, { kind: 'pointer' }>,
-): GuiWebInputEvent[] {
-    const lastIndex = events.length - 1;
-    const lastEvent = events[lastIndex];
-    if (
-        lastEvent
-        && lastEvent.kind === 'pointer'
-        && lastEvent.pointerKind === 'move'
-        && lastEvent.windowId === event.windowId
-        && lastEvent.pointerId === event.pointerId
-        && lastEvent.button === event.button
-    ) {
-        return [
-            ...events.slice(0, lastIndex),
-            event,
-        ];
-    }
-    return [
-        ...events,
-        event,
-    ];
-}
-
-function guiWebInputEventsWithTimer(
-    events: GuiWebInputEvent[],
-    event: Extract<GuiWebInputEvent, { kind: 'timer' }>,
-): GuiWebInputEvent[] {
-    const lastIndex = events.length - 1;
-    const lastEvent = events[lastIndex];
-    if (
-        lastEvent
-        && lastEvent.kind === 'timer'
-        && lastEvent.windowId === event.windowId
-        && lastEvent.timerId === event.timerId
-    ) {
-        return [
-            ...events.slice(0, lastIndex),
-            event,
-        ];
-    }
-    return [
-        ...events,
-        event,
-    ];
-}
-
-function guiWebInputEventsWithWindowState(
-    events: GuiWebInputEvent[],
-    event: Extract<GuiWebInputEvent, { kind: 'window' }>,
-): GuiWebInputEvent[] {
-    const lastIndex = events.length - 1;
-    const lastEvent = events[lastIndex];
-    if (
-        lastEvent
-        && lastEvent.kind === 'window'
-        && lastEvent.windowKind === event.windowKind
-        && lastEvent.windowId === event.windowId
-        && lastEvent.windowKind !== 'close-requested'
-    ) {
-        return [
-            ...events.slice(0, lastIndex),
-            event,
-        ];
-    }
-    return [
-        ...events,
-        event,
-    ];
 }
 
 function decodeGuiWebActionInputEvent(event: UnknownRecord): GuiWebInputResult<GuiWebInputEvent> {
