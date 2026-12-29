@@ -49,12 +49,14 @@ jobs:
                   test -f dist/tests.html
                   test -f dist/testinfo.html
                   test -f dist/metrics.html
+                  test -s dist/dist_ts/gui-font/font-preview.wasm
 
             - name: Check overloads, UTF-8 strings and formatted output in Wasm
               run: node --test nodesrc/test_stdio_decimal.cts nodesrc/test_core_str.cts nodesrc/test_core_integer_overflow.cts nodesrc/test_core_and_then.cts nodesrc/test_ir_simplify.cts nodesrc/test_std_error_eq.cts nodesrc/test_allocator_bounds.cts nodesrc/test_wasm_aggregate_frames.cts nodesrc/test_stdlib_string_number.cts nodesrc/test_text_escape.cts nodesrc/test_stdlib_layers.cts nodesrc/test_overload_arity.cts nodesrc/test_wasi_command.cts
 
             - name: Test terminal input and GUI rendering in Chrome
               run: |
+                  node --test nodesrc/test_compiler_loader_dist_selection.js nodesrc/test_gui_bitmap_text.cts nodesrc/test_web_gui_font_host.mts
                   node --test nodesrc/test_playground_terminal_io.cts web/test_playground.cts web/test_implementation_progress.cts
                   node nodesrc/playground_shell_worker_test_runner.js
 
@@ -144,6 +146,7 @@ jobs:
                     rm -rf dist/dist
                   fi
                   test -f dist/index.html
+                  test -s dist/dist_ts/gui-font/font-preview.wasm
                   ls dist/nepl-web-*.js >/dev/null
                   ls dist/nepl-web-*_bg.wasm >/dev/null
 

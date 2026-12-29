@@ -464,7 +464,7 @@ fn breakout_present_controls %impure fn i32 Result unit GuiError \index:
 
 fn breakout_present_status %impure fn BreakoutModel Result unit GuiError \model:
     let origin %GuiPoint gui_point_new 462 392
-    gui_web_stdout_text_i32 origin 13 GuiWebTextAlign::Center breakout_color_text breakout_destroyed &model
+    text origin 13 GuiWebTextAlign::Center breakout_color_text breakout_destroyed &model
 
 fn breakout_timer_interval_for_model %fn &BreakoutModel i32 \model:
     if:

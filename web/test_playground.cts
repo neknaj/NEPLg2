@@ -343,6 +343,78 @@ async function checkGui(page: Page) {
     });
 }
 
+// 実際のフォントと Wasm を読み込み、標準出力から表示された画素を検査する。
+async function checkVectorText(page: Page) {
+    await page.evaluate(async () => {
+        const load = (file: string) => import(new URL("dist_ts/gui-preview/" + file + ".js", document.baseURI).href);
+        const runtime = await load("runtime-bridge");
+        const { GuiWebStdoutProtocolParser } = await load("stdout-protocol");
+        const [event] = new GuiWebStdoutProtocolParser().pushText([
+            "NEPLG2_GUI_FRAME_BEGIN 9 220 142 Text",
+            "NEPLG2_GUI_FILL_RECT 0 0 80 40 5 15 44 255",
+            "NEPLG2_GUI_TEXT_RUN 4 7 28 left 243 123 29 219 AあO",
+            "NEPLG2_GUI_VERTICAL_TEXT_LINES 168 8 24 left 255 255 255 255 2",
+            "日本", "語",
+            "NEPLG2_GUI_TEXT_LINES 4 58 24 left 255 255 255 255 2",
+            "日本", "語",
+            "NEPLG2_GUI_FRAME_END", "",
+        ].join("\n"));
+        if (event?.kind !== "frame") throw new Error(JSON.stringify(event));
+        const status = runtime.presentGuiWebRuntimeFrame(event.frame);
+        if (status.kind !== "ok") throw new Error(JSON.stringify(status));
+    });
+    try {
+        await page.waitForFunction(() => {
+            const canvas = document.querySelector<HTMLCanvasElement>(".gui-floating-window canvas");
+            const ctx = canvas?.getContext("2d");
+            return ctx && ctx.getImageData(0, 0, 1, 1).data[0] === 5;
+        }, undefined, { timeout: 12000 });
+        const result = await page.evaluate(async () => {
+            const ctx = document.querySelector<HTMLCanvasElement>(".gui-floating-window canvas")!.getContext("2d")!;
+            const rgba = ctx.getImageData(0, 0, 80, 40).data;
+            const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(rgba));
+            const painted = (x: number, y: number) => ctx.getImageData(x + 3, y + 3, 18, 18).data
+                .some((channel, index) => index % 4 === 0 && channel > 128);
+            return {
+                digest: Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join(""),
+                columns: [painted(168, 8), painted(168, 32), painted(144, 8), painted(144, 32)],
+                rows: [painted(4, 58), painted(29, 58), painted(4, 82), painted(29, 82)],
+            };
+        });
+        assert.deepEqual(result, {
+            digest: "c9c6c4b14dd2fffabb9affb47529212bc2796157dae4c9f07ce733f1a1fa7ef5",
+            columns: [true, true, true, false],
+            rows: [true, true, true, false],
+        });
+        const previousFrameKept = await page.evaluate(async () => {
+            const load = (file: string) => import(new URL("dist_ts/gui-preview/" + file + ".js", document.baseURI).href);
+            const runtime = await load("runtime-bridge");
+            const { GuiWebStdoutProtocolParser } = await load("stdout-protocol");
+            const canvas = document.querySelector<HTMLCanvasElement>(".gui-floating-window canvas")!;
+            const ctx = canvas.getContext("2d")!;
+            const pixels = () => ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            const before = pixels();
+            const [event] = new GuiWebStdoutProtocolParser().pushText([
+                "NEPLG2_GUI_FRAME_BEGIN 9 220 142 Text",
+                "NEPLG2_GUI_FILL_RECT 0 0 80 40 255 255 255 255",
+                "NEPLG2_GUI_TEXT_RUN 4 7 28 left 0 0 0 255 A\u0378",
+                "NEPLG2_GUI_FRAME_END", "",
+            ].join("\n"));
+            if (event?.kind !== "frame") throw new Error(JSON.stringify(event));
+            runtime.presentGuiWebRuntimeFrame(event.frame);
+            const after = pixels();
+            return after.length === before.length && after.every((value, i) => value === before[i]);
+        });
+        assert.equal(previousFrameKept, true);
+        assert.match(await page.locator("#gui-debug-detail").textContent() ?? "", /window 9: render error missing-glyph/);
+    } finally {
+        await page.evaluate(async () => {
+            const runtime = await import(new URL("dist_ts/gui-preview/runtime-bridge.js", document.baseURI).href);
+            runtime.closeGuiWebRuntimeHostFrameWindow({ windowId: 9 });
+        });
+    }
+}
+
 async function checkCompactLayout(page: Page) {
     for (const width of [390, 764, 1024]) {
         await page.setViewportSize({ width, height: 720 });
@@ -529,6 +601,7 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     });
     await t.test("input editing, history and reflow", () => editCommand(page));
     await t.test("frame size, focus, minimize, restore and partial redraw", () => checkGui(page));
+    await t.test("vector glyphs, Japanese columns and multiline text", () => checkVectorText(page));
     await t.test("header and terminal remain accessible at narrow widths", () => checkCompactLayout(page));
     await t.test("WASI stdin handles interactive lines, paste and EOF", () => checkRepl(page));
     await t.test("WASI exit status is distinct from a trap", () => checkCommandExit(page));

@@ -1,0 +1,21 @@
+//: # Web 描画の文字配置
+//: 文字列と原点の位置関係を表す型を、描画器と描画命令の送信側で共有する。
+//: `core` だけで利用できる。
+
+#indent 4
+
+#import "core/traits/copy" as *
+
+//: `GuiWebTextAlign` は、文字列の始端、中央、終端のどこを原点に合わせるかを表す。
+pub enum GuiWebTextAlign:
+    Left
+    Center
+    Right
+
+impl Clone for GuiWebTextAlign:
+    fn clone %fn &GuiWebTextAlign GuiWebTextAlign \align:
+        *align
+
+impl Copy for GuiWebTextAlign:
+    fn copy_mark %fn GuiWebTextAlign GuiWebTextAlign \align:
+        align

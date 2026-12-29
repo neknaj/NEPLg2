@@ -512,7 +512,7 @@ fn calculator_present_display %impure fn CalculatorModel Result unit GuiError \m
     match gui_web_stdout_fill_rect display_rect calculator_color_display:
         Result::Ok _:
             let origin %GuiPoint gui_point_new 276 35
-            gui_web_stdout_text_i32 origin 28 GuiWebTextAlign::Right calculator_color_text calculator_model_value &model
+            text origin 28 GuiWebTextAlign::Right calculator_color_text calculator_model_value &model
         Result::Err error:
             Result::Err error
 

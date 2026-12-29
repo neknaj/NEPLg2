@@ -1,0 +1,216 @@
+//: # Web プレビューの文字列描画
+//: 一連の要求に対して書体を 1 回登録する。組版と画素の生成を標準ライブラリで行い、
+//: 透明な背景に白で描いた画像と描画先の位置を要求順に渡す。
+
+#entry main
+#target core
+#indent 4
+#no_prelude
+#import "alloc/gui/font/measure" as *
+#import "alloc/gui/font/raster" as *
+#import "alloc/gui/font/registered_face" as *
+#import "alloc/gui/font/resource" as *
+#import "alloc/gui/font/sfnt" as *
+#import "alloc/io/bytebuf" as *
+#import "core/cast" as *
+#import "core/field" as field
+#import "core/gui/color" as *
+#import "core/gui/font" as *
+#import "core/gui/geometry" as { GuiRect }
+#import "core/gui/geometry" as geometry
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as *
+#import "platforms/gui/web/font_resource_provider" as *
+#import "platforms/gui/web/preview_text" as *
+#import "platforms/gui/web/text_align" as *
+
+//: 書体の供給、登録、画素の生成、ホストとの転送の失敗を区別する。
+enum PreviewError:
+    Resource
+    Registration
+    Raster %GuiFontRasterError
+    Transfer %PreviewTransferError
+
+//: 各要求に対し、描画先の矩形とその矩形内の描画条件を組にして保持する。
+struct TextPlacement:
+    rect %GuiRect
+    style %GuiFontRasterStyle
+
+//: 描画条件、本文、書体、確保、合成の失敗をそれぞれ区別する。
+fn raster_status %fn GuiFontRasterError i32 \failure:
+    match failure:
+        GuiFontRasterError::InvalidStyle: -3
+        GuiFontRasterError::UnsupportedWritingMode: -3
+        GuiFontRasterError::InvalidText: -9
+        GuiFontRasterError::InvalidCoordinate: -11
+        GuiFontRasterError::Storage: -7
+        GuiFontRasterError::Composite: -12
+        GuiFontRasterError::Font e:
+            match gui_sfnt_parse_error_kind &e:
+                GuiSfntParseErrorKind::MissingGlyphMapping: -4
+                GuiSfntParseErrorKind::UnsupportedGlyphOutlineFormat: -5
+                GuiSfntParseErrorKind::UnsupportedCmapEncoding: -8
+                _: -6
+
+//: Wasm の呼び出し元に返す値を決定する。0 は成功、負数はエラーを示す。
+fn status_code %fn PreviewError i32 \failure:
+    match failure:
+        PreviewError::Resource: -1
+        PreviewError::Registration: -2
+        PreviewError::Raster e: raster_status e
+        PreviewError::Transfer e:
+            match e:
+                PreviewTransferError::InvalidStyle: -3
+                PreviewTransferError::InvalidText: -9
+                PreviewTransferError::Storage: -7
+                PreviewTransferError::Publish: -10
+
+//: 文字の進行方向について、指定した位置に先頭、中央、末尾を合わせる。
+fn displacement %fn GuiWebTextAlign fn i64 i64 \align\extent:
+    match align:
+        GuiWebTextAlign::Left: %i64 cast 0
+        GuiWebTextAlign::Center: div_s extent %i64 cast 2
+        GuiWebTextAlign::Right: extent
+
+//: 座標と寸法の差を i64 で求める。画面内に収まる部分だけを描画する。
+//: 縦書きでは最初の列が右端にあり、改行ごとに 1 em 左に移動する。
+fn placement %fn &PreviewText fn &GuiFontRasterMeasure Result Option TextPlacement GuiFontRasterError \request\extent:
+    let em *field::get_ref request "em"
+    let vertical match *field::get_ref request "mode":
+        GuiWritingMode::VerticalRl: true
+        _: false
+    let align *field::get_ref request "align"
+    let origin field::get_ref request "origin"
+    let screen field::get_ref request "screen"
+    let x %i64 cast geometry::x origin
+    let y %i64 cast geometry::y origin
+    let screen_width %i64 cast geometry::width screen
+    let screen_height %i64 cast geometry::height screen
+    let width *field::get_ref extent "width"
+    let height *field::get_ref extent "height"
+    let zero %i64 cast 0
+    let start_x if vertical x sub x displacement align width
+    let start_y if vertical sub y displacement align height y
+    let edge if vertical add start_x %i64 cast em add start_x width
+    let baseline add start_y *field::get_ref extent "baseline"
+    //: HackGen の輪郭の張り出しと縦組の句読点の移動に半角分の余白を設ける。
+    let padding %i64 cast div_s add em 1 2
+    let left max zero sub sub edge width padding
+    let top max zero sub start_y padding
+    let right min screen_width add edge padding
+    let bottom min screen_height add add start_y height padding
+    let w sub right left
+    let h sub bottom top
+    let origin_x sub start_x left
+    let origin_y sub baseline top
+    let limit %i64 cast 8192
+    let lower sub zero limit
+    let visible and gt w zero gt h zero
+    let x_ok and ge origin_x lower le origin_x limit
+    let y_ok and ge origin_y lower le origin_y limit
+    if or not visible eq height zero:
+        then: Result::Ok Option::None
+        else:
+            if and and x_ok y_ok and le w limit le h limit:
+                then:
+                    let image_width %i32 cast w
+                    let image_height %i32 cast h
+                    let white %u8 cast 255
+                    let clear %u8 cast 0
+                    let foreground rgba8888_new white white white white
+                    let background rgba8888_new clear clear clear clear
+                    let style GuiFontRasterStyle image_width image_height cast origin_x cast origin_y em foreground background
+                    let rect geometry::gui_rect_new cast left cast top image_width image_height
+                    Result::Ok Option::Some TextPlacement rect style
+                else: Result::Err GuiFontRasterError::InvalidCoordinate
+
+//: 空文字列と面積のない描画先では画素を確保しない。
+fn layout %fn &GuiFontRegisteredFace fn &PreviewText fn &GuiFontRasterText Result Option TextPlacement GuiFontRasterError \face\request\run:
+    let text *field::get_ref request "text"
+    let screen field::get_ref request "screen"
+    if or eq len text 0 or eq geometry::width screen 0 eq geometry::height screen 0:
+        then: Result::Ok Option::None
+        else:
+            match measure face run *field::get_ref request "em":
+                Result::Err e: Result::Err e
+                Result::Ok extent: placement request &extent
+
+//: 描画結果が空の場合も 1 回の応答を返す。同期転送の成否によらず画素を解放する。
+fn render_request %impure fn &GuiFontRegisteredFace impure fn i32 impure fn &PreviewText Result unit PreviewError \face\index\request:
+    let run GuiFontRasterText *field::get_ref request "text" *field::get_ref request "mode"
+    match layout face request &run:
+        Result::Err e: Result::Err PreviewError::Raster e
+        Result::Ok output:
+            match output:
+                Option::None:
+                    match present_empty index:
+                        Result::Ok _: Result::Ok unit
+                        Result::Err e: Result::Err PreviewError::Transfer e
+                Option::Some tile:
+                    let rect *field::get_ref &tile "rect"
+                    match rasterize face run field::get_ref &tile "style":
+                        Result::Err e: Result::Err PreviewError::Raster e
+                        Result::Ok pixels:
+                            let result present index &pixels rect
+                            free pixels
+                            match result:
+                                Result::Ok _: Result::Ok unit
+                                Result::Err e: Result::Err PreviewError::Transfer e
+
+//: 先頭から順に処理する。読み込みまたは描画が失敗した時点で次の要求の処理を中止する。
+fn render_all %impure fn &GuiFontRegisteredFace impure fn i32 Result unit PreviewError \face\count:
+    let mut index 0
+    let mut result %Result unit PreviewError Result::Ok unit
+    while lt index count:
+        do:
+            match read index:
+                Result::Err e:
+                    set result Result::Err PreviewError::Transfer e
+                    set index count
+                Result::Ok request:
+                    match render_request face index &request:
+                        Result::Ok _: set index add index 1
+                        Result::Err e:
+                            set result Result::Err e
+                            set index count
+    result
+
+//: 登録に失敗したときはエラーが書体データを所有する。登録後は描画の成否によらず書体を解放する。
+fn render_font %impure fn i32 impure fn GuiFontRegisteredFaceRequest impure fn GuiFontResourceBytes Result unit PreviewError \count\registration\font:
+    match gui_font_registered_face_register_bytes registration font:
+        Result::Err failure:
+            gui_font_registered_face_error_free failure
+            Result::Err PreviewError::Registration
+        Result::Ok face:
+            let result render_all &face count
+            gui_font_registered_face_free face
+            result
+
+//: 0 件では書体を取得しない。書体の要求と登録は描画する件数によらず 1 回に限る。
+fn preview %impure fn i32 Result unit PreviewError \count:
+    if le count 0:
+        then:
+            if eq count 0:
+                then: Result::Ok unit
+                else: Result::Err PreviewError::Transfer PreviewTransferError::InvalidStyle
+        else:
+            match gui_font_resource_path_result "fonts/HackGenConsoleNF-Regular.ttf":
+                Result::Err _: Result::Err PreviewError::Resource
+                Result::Ok path:
+                    match gui_font_resource_request path Option::None Option::None GuiFontDecodePolicy::SfntOnly:
+                        Result::Err _: Result::Err PreviewError::Resource
+                        Result::Ok request:
+                            match gui_font_registered_face_request_from_raw 1 1:
+                                Result::Err _: Result::Err PreviewError::Registration
+                                Result::Ok registration:
+                                    match gui_web_font_resource_request_bytes &request:
+                                        Result::Err _: Result::Err PreviewError::Resource
+                                        Result::Ok bytes: render_font count registration bytes
+
+//: すべての要求が成功した場合は 0、失敗した場合は最初のエラーの番号を返す。
+fn main %impure fn i32 i32 \count:
+    match preview count:
+        Result::Ok _: 0
+        Result::Err e: status_code e

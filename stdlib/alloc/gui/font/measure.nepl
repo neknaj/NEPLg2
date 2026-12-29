@@ -1,0 +1,100 @@
+//: # 登録済み書体の文字列の寸法
+//: 送り幅と行の高さから組版領域を計算する。字形の輪郭がこの領域から張り出す場合がある。
+//: 描画先やホストのフォント API に依存しない。
+
+#indent 4
+
+#import "alloc/gui/font/raster" as *
+#import "alloc/gui/font/registered_face" as *
+#import "alloc/gui/font/resource" as *
+#import "alloc/gui/font/sfnt" as *
+#import "alloc/io/bytebuf" as *
+#import "core/cast" as *
+#import "core/field" as field
+#import "core/gui/font" as *
+#import "core/math" as *
+#import "core/result" as *
+#import "core/str" as *
+
+//: width と height は全体の組版領域の幅と高さ、baseline は最初の枠の上端から基準線までの距離である。
+//: 単位は画素である。描画先より長い文字列を切り取る前に扱えるよう i64 で保持する。
+pub struct GuiFontRasterMeasure:
+    width %i64
+    height %i64
+    baseline %i64
+
+//: cmap で選択した字形の送り幅を、hmtx に記録された書体の単位で返す。
+fn advance_width %fn &ByteBuf fn &GuiSfntMetadata fn i32 Result i32 GuiSfntParseError \bytes\metadata\code:
+    match gui_sfnt_lookup_glyph_id bytes metadata code:
+        Result::Err e: Result::Err e
+        Result::Ok glyph:
+            match gui_sfnt_lookup_horizontal_metric bytes metadata glyph:
+                Result::Err e: Result::Err e
+                Result::Ok metric: Result::Ok gui_sfnt_horizontal_metric_advance_width &metric
+
+//: 横書きは hmtx の送り幅、縦書きは 1 em を書体の単位で累積する。
+//: 行または列ごとに長さを比較し、最長のものだけを画素へ切り上げる。
+fn dimensions %fn &GuiFontRegisteredFace fn str fn i32 fn bool Result GuiFontRasterMeasure GuiFontRasterError \face\text\em\vertical:
+    let metadata gui_font_registered_face_metadata face
+    let metrics gui_sfnt_metadata_metrics &metadata
+    let units gui_sfnt_metrics_units_per_em &metrics
+    if or lt units 16 gt units 16384:
+        then: Result::Err GuiFontRasterError::InvalidStyle
+        else:
+            let bytes gui_font_resource_bytes_ref gui_font_registered_face_resource_ref face
+            let size len text
+            let mut offset 0
+            let mut lines %i64 cast 1
+            let mut current %i64 cast 0
+            let mut longest %i64 cast 0
+            let mut status %Result unit GuiFontRasterError Result::Ok unit
+            while lt offset size:
+                do:
+                    match next_layout_char text offset:
+                        Result::Err e:
+                            set status Result::Err e
+                            set offset size
+                        Result::Ok scalar:
+                            let code %i32 cast field::get scalar "value"
+                            set offset field::get scalar "next"
+                            if eq code '\n':
+                                then:
+                                    set longest max longest current
+                                    set current %i64 cast 0
+                                    set lines add lines %i64 cast 1
+                                else:
+                                    if vertical:
+                                        then: set current add current %i64 cast units
+                                        else:
+                                            match advance_width bytes &metadata code:
+                                                Result::Ok distance: set current add current %i64 cast distance
+                                                Result::Err e:
+                                                    set status Result::Err GuiFontRasterError::Font e
+                                                    set offset size
+            match status:
+                Result::Err e: Result::Err e
+                Result::Ok _:
+                    let scale %i64 cast em
+                    let center add gui_sfnt_metrics_ascent &metrics gui_sfnt_metrics_descent &metrics
+                    let baseline %i64 cast div_s add mul em add units center units mul 2 units
+                    let total add mul max longest current scale %i64 cast sub units 1
+                    let pixels div_s total %i64 cast units
+                    let across mul lines scale
+                    if vertical:
+                        then: Result::Ok GuiFontRasterMeasure across pixels baseline
+                        else: Result::Ok GuiFontRasterMeasure pixels across baseline
+
+//: ## measure
+//: 1 em の枠の中央に hhea の上端と下端の中点を合わせる。基準線は整数画素に丸める。
+//: 横書きの行の高さと縦書きの列幅は 1 em である。CR、LF、CRLF をそれぞれ 1 回の改行とする。
+//: 空行と末尾の改行に続く行も数える。縦書きの字形選択と輪郭の検査は描画時に行う。
+//: 文字列を 1 回走査し、各文字の計数または字形と送り幅の検索を行う。作業領域は一定である。
+pub fn measure %fn &GuiFontRegisteredFace fn &GuiFontRasterText fn i32 Result GuiFontRasterMeasure GuiFontRasterError \face\run\em:
+    if or le em 0 gt em 1024:
+        then: Result::Err GuiFontRasterError::InvalidStyle
+        else:
+            let text *field::get_ref run "text"
+            match *field::get_ref run "mode":
+                GuiWritingMode::HorizontalLtr: dimensions face text em false
+                GuiWritingMode::VerticalRl: dimensions face text em true
+                _: Result::Err GuiFontRasterError::UnsupportedWritingMode

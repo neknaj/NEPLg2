@@ -19,6 +19,7 @@ export type GuiPreviewColor = {
 };
 
 export type GuiPreviewTextAlign = 'left' | 'center' | 'right';
+export type GuiPreviewWritingMode = 'horizontal-tb' | 'vertical-rl';
 
 export type GuiPreviewInputTarget =
     | {
@@ -40,6 +41,7 @@ export type GuiPreviewDrawCommand =
         color: GuiPreviewColor;
         size: number;
         align: GuiPreviewTextAlign;
+        writingMode: GuiPreviewWritingMode;
     }
     | {
         kind: 'rgba-row';

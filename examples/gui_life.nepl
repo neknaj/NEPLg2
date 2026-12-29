@@ -681,16 +681,16 @@ fn life_present_button %impure fn GuiRect impure fn ActionId impure fn str impur
 fn life_present_status %impure fn &LifeModel impure fn &BitSet Result unit GuiError \model\cells:
     let y %i32 add life_board_height_px 62
     let generation_origin %GuiPoint gui_point_new 70 y
-    match gui_web_stdout_text_i32 generation_origin 14 GuiWebTextAlign::Center life_color_text life_model_generation model:
+    match text generation_origin 14 GuiWebTextAlign::Center life_color_text life_model_generation model:
         Result::Ok _:
             let cell_origin %GuiPoint gui_point_new 170 y
-            match gui_web_stdout_text_i32 cell_origin 14 GuiWebTextAlign::Center life_color_text life_model_cell_size model:
+            match text cell_origin 14 GuiWebTextAlign::Center life_color_text life_model_cell_size model:
                 Result::Ok _:
                     let live_origin %GuiPoint gui_point_new 284 y
                     let cell_size %i32 life_model_cell_size model
                     match life_board_live_count cells cell_size:
                         Result::Ok live_count:
-                            gui_web_stdout_text_i32 live_origin 14 GuiWebTextAlign::Center life_color_text live_count
+                            text live_origin 14 GuiWebTextAlign::Center life_color_text live_count
                         Result::Err err:
                             Result::Err err
                 Result::Err err:

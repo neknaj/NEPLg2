@@ -1,3 +1,4 @@
+import { loadPreviewFont } from './gui-font/raster.js';
 import { VFS } from './runtime/vfs.js';
 import { trackPreparation } from './runtime/prepared-run.js';
 import { readCompilerAssetsFromDocument } from './runtime/compiler-assets.js';
@@ -17,6 +18,7 @@ export function startApp() {
     const wasm = window.wasmBindings;
     const vfs = new VFS();
     const guiFontResourceMountPromise: Promise<GuiFontResourceMountResult> = mountBundledGuiFontResources(vfs);
+    const previewFont = loadPreviewFont(vfs, guiFontResourceMountPromise);
     const mountTextFile = (path: string, content: unknown, options: { readOnly?: boolean } = {}) => {
         const normalizedPath = String(path);
         const text = String(content ?? '').replace(/\r\n?/g, '\n');
@@ -89,6 +91,7 @@ export function startApp() {
         terminalStatusSpan,
     });
     panelManager.redraw();
+    previewFont.then(font => panelManager.floatingGui.setFont(font));
     guiFontResourceMountPromise.then((result) => {
         if (!result.ok) {
             terminalStatusSpan.textContent = `gui-font:${result.error.kind}`;

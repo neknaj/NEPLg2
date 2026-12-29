@@ -33,7 +33,7 @@ function withoutComments(text) {
 
 function activeFontPrograms(markdown) {
     return Array.from(
-        markdown.matchAll(/^neplg2:test\r?\n(?:ret: 0\r?\n)?```neplg2\r?\n([\s\S]*?)^```/gm),
+        markdown.matchAll(/^neplg2:test\r?\n(?:case: [\w-]+\r?\n)?(?:ret: 0\r?\n)?```neplg2\r?\n([\s\S]*?)^```/gm),
         ([, source]) => withoutComments(source),
     ).join("\n");
 }
@@ -1016,13 +1016,20 @@ assert(
     "F5h PointX reader push failure doctest must not include success or read failure scenarios",
 );
 const webFontResourceVfs = read("web/src/gui-font/font-resource-vfs.ts");
+const webFontHost = withoutComments(read("web/src/gui-font/host.ts"));
+const webFontRaster = withoutComments(read("web/src/gui-font/raster.ts"));
+const webFontPreview = withoutComments(read("web/gui/font-preview.nepl"));
+const webPreviewText = withoutComments(read("stdlib/platforms/gui/web/preview_text.nepl"));
+const webTextProtocol = withoutComments(read("stdlib/platforms/gui/web/stdout_protocol.nepl"));
+const webPreviewStdout = withoutComments(read("web/src/gui-preview/stdout-protocol.ts"));
+const webPreviewCanvas = withoutComments(read("web/src/gui-preview/canvas-renderer.ts"));
 const webMain = read("web/src/main.ts");
 const webPanelManager = read("web/src/workspace/panel-manager.ts");
 const webShell = read("web/src/terminal/shell.ts");
 const webWorker = read("web/src/runtime/worker.ts");
 const webVfs = read("web/src/runtime/vfs.ts");
 const webIndex = read("web/index.html");
-const webGuiPreviewBitmapRasterizer = read("web/src/gui-preview/bitmap-rasterizer.ts");
+const webGuiPreviewBitmapRasterizer = withoutComments(read("web/src/gui-preview/bitmap-rasterizer.ts"));
 const webFontResourceBehaviorTest = read("nodesrc/test_web_gui_font_resource_vfs_behavior.js");
 const todo = read("todo.md");
 const guiExampleTextSources = [
@@ -1032,7 +1039,7 @@ const guiExampleTextSources = [
     read("examples/gui_mandelbrot.nepl"),
     read("examples/gui_life.nepl"),
     read("examples/gui_breakout.nepl"),
-].join("\n");
+].map(withoutComments);
 
 assertMatch(
     spec,
@@ -4120,7 +4127,7 @@ const registeredStrokeJoinGeometryRegion = allocFontRegisteredFaceSimpleGlyphInd
     allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour.indexOf("pub struct GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometrySourceOwner"),
     registeredStrokeCoverageCellRegionStart,
 );
-assertNoMatch(registeredStrokeJoinGeometryRegion, /gui_sfnt_lookup_|gui_sfnt_parse_|stroke_offset_projection_step|stroke_side_edge_step|stroke_edge_closure_step|coverage|packed|raster|RenderTarget|render2d|platform|fallback|panic|unreachable/, "F5nxp owner, start, step, free, and test seams must stay outside earlier drains and later coverage, packed, raster, render, platform, or fallback paths");
+assertNoMatch(withoutComments(registeredStrokeJoinGeometryRegion), /gui_sfnt_lookup_|gui_sfnt_parse_|stroke_offset_projection_step|stroke_side_edge_step|stroke_edge_closure_step|coverage|packed|raster|RenderTarget|render2d|platform|fallback|panic|unreachable/, "F5nxp owner, start, step, free, and test seams must stay outside earlier drains and later coverage, packed, raster, render, platform, or fallback paths");
 assertOrderedFragments(functionSlice(allocFontSfntGlyf, "gui_sfnt_simple_glyph_render_stroke_join_geometry_projection_from_side_edges"), ["endpoints_ok", "provenance_ok", "lt join_index 0", "stroke_join_geometry_projection_stroke_width", "stroke_join_geometry_line_from_projection", "stroke_join_geometry_miter_from_lines", "stroke_join_geometry_round_from_lines"], "F5nxp projection must validate authority and share F5lc miter/round numeric helpers");
 for (const fragment of ["join_stroke_join_geometry_start", "join_stroke_join_geometry_run", "stroke_join_geometry_test_force_start_storage_failure", "stroke_join_geometry_test_force_push_failure", "stroke_join_geometry_step_error_rejected", "stroke_join_geometry_completed_owner_geometries_cap", "stroke_join_geometry_completed_owner_free"]) {
     assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricJoinTests.includes(fragment), `F5nxp registered join geometry runtime fixture must include ${fragment}`);
@@ -6274,21 +6281,20 @@ for (const [pattern, label] of [
 ]) {
     assertMatch(guiFontSfntGlyfSpanIndexTests, pattern, `F5nv behavior tests must cover ${label}`);
 }
-assertMatch(
-    spec,
-    /F5nl の Web Playground font drawing readiness boundary[\s\S]*fonts\/HackGenConsoleNF-Regular\.ttf[\s\S]*legacy stdout text transport[\s\S]*formal font resource provider \/ registry[\s\S]*text shaping \/ layout[\s\S]*Web compositor \/ video memory surface[\s\S]*FontFace[\s\S]*Canvas `fillText`[\s\S]*HostTextMeasurer[\s\S]*legacy stdout text/,
-    "font spec must keep Web font resource mount separate from engine-driven text presentation readiness",
-);
-assertMatch(
-    detailedDesign,
-    /## Web Playground font drawing readiness[\s\S]*necessary pieces, but they are not sufficient evidence[\s\S]*readiness gate remains closed[\s\S]*formal provider \/ registry[\s\S]*render2d surface[\s\S]*formal compositor or video memory path[\s\S]*gui_web_stdout_text_i32[\s\S]*Canvas `fillText`[\s\S]*FontFace[\s\S]*HostTextMeasurer/,
-    "font detailed design must state that Web text drawing readiness is still closed",
-);
-assertMatch(
-    implementationPlan,
-    /## Phase F5nl: Web Playground font drawing readiness boundary[\s\S]*legacy stdout text examples[\s\S]*formal provider \/ registry \/ layout \/ presentation path[\s\S]*nodesrc\/test_web_gui_font_rendering_contract\.js/,
-    "font implementation plan must include F5nl Web font drawing readiness boundary",
-);
+for (const [doc, label, milestone, terms] of [
+    [spec, "spec", "F5nl の Web Playground font drawing readiness boundary",
+        ["fonts/HackGenConsoleNF-Regular.ttf", "`str`", "`i32`", "ビットマップ"]],
+    [detailedDesign, "design", "## Web Playground font drawing readiness",
+        ["guiFontResourceImports", "preview_text_present", "RGBA", "fillText"]],
+    [implementationPlan, "plan", "## Phase F5nl: Web Playground font drawing readiness boundary",
+        ["nodesrc/test_web_gui_font_rendering_contract.js"]],
+]) {
+    const current = textSliceBetween(doc, "## Web プレビューのベクターフォント描画", "\n## ");
+    assert(doc.includes(milestone), "font " + label + " must retain the F5nl milestone");
+    for (const term of ["`text`", "font-preview.wasm", ...terms]) {
+        assert(current.includes(term), "Web vector font " + label + " must describe " + term);
+    }
+}
 assertMatch(
     spec,
     /F5no[\s\S]*alloc\/gui\/font\/registered_face[\s\S]*GuiFontRegisteredFace[\s\S]*GuiFontResourceBytes[\s\S]*module-private proof[\s\S]*global registry table[\s\S]*UnsupportedDecodePolicy/,
@@ -6329,21 +6335,73 @@ assertMatch(
     /font rasterization \/ text layout が実描画可能になった段階[\s\S]*古今和歌集仮名序/,
     "todo must keep ruby/Japanese GUI example gated on actual font rasterization and text layout presentation",
 );
-assertMatch(
-    guiExampleTextSources,
-    /\bgui_web_stdout_text_i32\b/,
-    "current GUI examples with text labels must remain classified as legacy stdout text until formal font presentation replaces them",
-);
-assertMatch(
-    webGuiPreviewBitmapRasterizer,
-    /rasterizeGuiPreviewTextRun[\s\S]*GUI_PREVIEW_BITMAP_GLYPH_WIDTH[\s\S]*GUI_PREVIEW_BITMAP_FONT/,
-    "Web preview text-run must remain explicit bitmap compatibility rendering, not formal font engine evidence",
-);
-assertNoMatch(
-    webGuiPreviewBitmapRasterizer,
-    /\b(?:HackGen|GuiFontResource|gui_sfnt|FontFace|fillText|measureText|HostTextMeasurer|MockTextMeasurer)\b/,
-    "Web preview bitmap rasterizer must not impersonate formal font resource, browser font, or host measurement paths",
-);
+const webTextOverloads = webTextProtocol.split(/^pub fn text /m).slice(1).map(block => block.split(/\n(?=\S)/, 1)[0]);
+for (const type of ["str", "i32"]) {
+    const prefix = "%impure fn GuiPoint impure fn i32 ";
+    const suffix = "impure fn GuiWebTextAlign impure fn Rgba8888 impure fn " + type + " Result unit GuiError ";
+    const explicit = webTextOverloads.find(body => body.startsWith(prefix + "impure fn GuiWritingMode " + suffix));
+    const horizontal = webTextOverloads.find(body => body.startsWith(prefix + suffix));
+    const body = type === "str" ? "text_body value" : "TextBody::Inline";
+    assertOrderedFragments(explicit || "", ["match text_header origin size mode align color " + body, "Result::Err", "Result::Ok", "println value"],
+        "text must validate the header before emitting " + type);
+    assertMatch(horizontal || "", /\btext origin size GuiWritingMode::HorizontalLtr align color value\b/,
+        "text must default to horizontal writing for " + type);
+}
+for (const [mode, prefix] of [["HorizontalLtr", "NEPLG2_GUI_TEXT_"], ["VerticalRl", "NEPLG2_GUI_VERTICAL_TEXT_"]]) {
+    assertOrderedFragments(functionSlice(webTextProtocol, "text_command"), [
+        "GuiWritingMode::" + mode, prefix + "RUN ", prefix + "LINES ",
+    ], "Web text commands must preserve the writing direction for " + mode);
+    for (const suffix of ["RUN", "LINES"]) {
+        assert(webPreviewStdout.includes("'" + prefix + suffix + "'"), "the preview must receive " + prefix + suffix);
+    }
+}
+assertOrderedFragments(webPreviewStdout, ["body.lines.push(rawLine)", "body.lines.length === body.count", "text: body.lines.join('\\n')"],
+    "multiline text must preserve complete lines including spaces and empty lines");
+for (const example of guiExampleTextSources) {
+    assertMatch(example, /^\s*(?:match\s+)?text\s+\w+\s+\d+\s+GuiWebTextAlign::/m,
+        "each GUI example must send its labels through text");
+}
+assertNoMatch([webTextProtocol, ...guiExampleTextSources].join("\n"), /\b(?:gui_web_stdout_text_i32|text_i32)\b/,
+    "Web text must use overload selection for integers");
+
+assertOrderedFragments(webMain, ["loadPreviewFont(vfs, guiFontResourceMountPromise)", "floatingGui.setFont(font)"],
+    "the Web preview must receive the font loaded from the mounted VFS");
+assertOrderedFragments(webFontRaster, ["new URL('./font-preview.wasm'", "WebAssembly.compile", "createPreviewFont(module, vfs)"],
+    "the preview must load the NEPL font renderer");
+assertOrderedFragments(functionSlice(webFontPreview, "preview"), [
+    'gui_font_resource_path_result "fonts/HackGenConsoleNF-Regular.ttf"', "GuiFontDecodePolicy::SfntOnly",
+    "gui_web_font_resource_request_bytes", "render_font count registration bytes",
+], "the NEPL renderer must request the exact mounted SFNT through the Web provider");
+assertOrderedFragments(functionSlice(webFontPreview, "render_font"), [
+    "gui_font_registered_face_register_bytes", "gui_font_registered_face_error_free",
+    "render_all &face count", "gui_font_registered_face_free face",
+], "each batch must release the registration error or the registered face");
+assertOrderedFragments(functionSlice(webFontPreview, "render_request"), [
+    "layout face request", "present_empty index", "rasterize face run", "present index &pixels rect", "free pixels",
+], "NEPL must transfer empty runs and release rasterized pixels after synchronous presentation");
+for (const name of ["preview_text_info", "preview_text_byte", "preview_text_present"]) {
+    assert(webPreviewText.includes('#extern "nepl_gui_web" "' + name + '"') && webFontRaster.includes(name),
+        "the Web and NEPL preview hosts must agree on " + name);
+}
+assertOrderedFragments(webFontRaster, [
+    "encoder.encode(r.text)", "r.mode === 'vertical-rl'", "index !== masks.length",
+    "bytesAt(ptr, width * height * 4)", "pixels[4 * i + 3]", "preview_text_present: present",
+    "api.main(requests.length)", "masks.length !== runs.length",
+], "the preview must transmit UTF-8 and retain one RGBA coverage mask per run in order");
+assertOrderedFragments(webGuiPreviewBitmapRasterizer, [
+    "command.kind !== 'text-run'", "font.kind === 'loading'", "font.rasterize(requests)",
+    "result.kind === 'err'", "result.masks.length !== requests.length", "kind: 'text-mask'",
+    "blendGuiPreviewTextMask(buffer, command.mask, command.color)", "mask.alpha[sample++]", "writeGuiPreviewBitmapColor",
+], "text must use the NEPL masks in command order and propagate rasterization failures");
+assertOrderedFragments(webPreviewCanvas, [
+    "prepareGuiPreviewCommands(buffer", "prepared.kind === 'err'", "rasterizeGuiPreviewCommand(buffer",
+    "rasterized.kind === 'err'", "presentGuiPreviewBitmapToCanvas(ctx, buffer)",
+], "the Web preview may present a frame only after all commands succeed");
+assertNoMatch(webGuiPreviewBitmapRasterizer, /\b(?:HackGen|GuiFontResource|gui_sfnt)\b/,
+    "mask composition must remain independent of font selection and SFNT parsing");
+assertNoMatch([webGuiPreviewBitmapRasterizer, webPreviewCanvas, webFontRaster, webFontPreview].join("\n"),
+    /\b(?:GUI_PREVIEW_BITMAP_FONT|GUI_PREVIEW_BITMAP_GLYPH_WIDTH|rasterizeGuiPreviewTextRun|FontFace|fillText|strokeText|measureText|HostTextMeasurer|MockTextMeasurer)\b/,
+    "the preview must not substitute fixed glyphs, browser text, or host measurements");
 assertMatch(allocFontSfntFacade, /#import\s+"\.\/sfnt\/metadata"\s+as\s+@merge/, "alloc/gui/font/sfnt facade must re-export metadata parser");
 assertMatch(allocFontSfntFacade, /#import\s+"\.\/sfnt\/name"\s+as\s+@merge/, "alloc/gui/font/sfnt facade must re-export name parser");
 assertMatch(allocFontSfntFacade, /#import\s+"\.\/sfnt\/cmap"\s+as\s+@merge/, "alloc/gui/font/sfnt facade must re-export cmap parser");
@@ -48546,27 +48604,28 @@ assertMatch(
     /import\s+\{\s*readGuiFontResourceBinaryFromVfs\s*\}\s+from\s+'..\/gui-font\/font-resource-vfs\.js'/,
     "Web worker must use the font resource VFS provider helper",
 );
-assertMatch(
-    webWorker,
-    /font_resource_byte_len: this\.nepl_gui_web_font_resource_byte_len\.bind\(this\)[\s\S]*font_resource_read_bytes: this\.nepl_gui_web_font_resource_read_bytes\.bind\(this\)/,
-    "Web worker must expose font resource provider host imports",
-);
-const f5nnWorkerFontResource = textSliceBetween(webWorker, "    nepl_gui_web_font_resource_byte_len", "\n    private storeGuiWebInputEventTakeResult");
-assertMatch(
-    f5nnWorkerFontResource,
-    /nepl_gui_web_font_resource_read_bytes[\s\S]*dst\.set\(resource\)/,
-    "Web worker font resource read import must copy provider bytes to guest memory",
-);
-assertMatch(
-    f5nnWorkerFontResource,
-    /resolveGuiFontResourceBinary[\s\S]*new TextDecoder\('utf-8', \{ fatal: true \}\)[\s\S]*readGuiFontResourceBinaryFromVfs\(this\.vfs, rawPath, decodePolicyRaw\)/,
-    "Web worker font resource resolver must decode path and exact-read VFS bytes",
-);
-assertNoMatch(
-    f5nnWorkerFontResource,
+assertMatch(webWorker, /import\s+\{\s*guiFontResourceImports\s*\}\s+from\s+'..\/gui-font\/host\.js'/,
+    "the worker must import the shared font host");
+assertMatch(webWorker,
+    /\.\.\.guiFontResourceImports\(\s*this\.memoryBytes\.bind\(this\),\s*\(path, policy\) => readGuiFontResourceBinaryFromVfs\(this\.vfs, path, policy\)/,
+    "the worker must use the shared imports with the current guest memory and VFS");
+assertOrderedFragments(webFontRaster, [
+    "guiFontResourceImports(bytesAt", "policy !== 1", "path !== resource.resourcePath", "return resource;",
+    "new WebAssembly.Instance(module", "...host", "readGuiFontResourceBinaryFromVfs(vfs, HACKGEN_CONSOLE_REGULAR_RESOURCE_PATH, 1)",
+], "the preview must share the imports and reuse the selected binary only for its exact path and policy");
+assertOrderedFragments(webFontHost, [
+    "export function guiFontResourceImports", "new TextDecoder('utf-8', { fatal: true })",
+    "memoryBytes(ptr, len)", "bytes.byteLength === len", "view(pathPtr, pathLen)", "decoder.decode(bytes)",
+    "read(rawPath, decodePolicyRaw)", "if (!result.ok)", "return result.bytes;",
+    "font_resource_byte_len(", "resolveGuiFontResourceBinary(", "font_resource_read_bytes(", "resolveGuiFontResourceBinary(",
+    "dstLen !== resource.byteLength", "view(dstPtr, dstLen)", "dst.set(resource)", "return 0;",
+], "the font host must validate UTF-8 and exact byte counts before writing to guest memory");
+const workerFontImports = textSliceBetween(webWorker, "...guiFontResourceImports(", "\n        };");
+assertNoMatch(webFontHost + "\n" + workerFontImports,
     /\b(?:path_open|FontFace|Canvas|fillText|measureText|stdout|endsWith|suffix|displayName|family|fallback)\b/,
-    "Web worker font resource provider must not use WASI filesystem, browser text, stdout, suffix, or display-name fallback",
-);
+    "the font provider must not substitute resources or use browser text or WASI filesystem calls");
+assertNoMatch(webFontHost, /new Uint8Array\(|\.slice\(/,
+    "the shared font host must copy the provider payload only into guest memory");
 assert(
     runTestSource.includes("font_resource_byte_len: () => -1") &&
         runTestSource.includes("font_resource_read_bytes: () => -1"),

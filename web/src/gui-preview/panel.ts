@@ -1,3 +1,4 @@
+import type { PreviewFont } from '../gui-font/raster.js';
 import {
     GuiPreviewCanvasViewport,
     renderGuiPreviewFrameToCanvas,
@@ -69,6 +70,7 @@ export class GuiPreviewPanel {
     debugSink: GuiPreviewDebugSink;
     contextState: GuiCanvasContextState;
     fontSize: number;
+    private font: PreviewFont = { kind: 'loading' };
     viewport: GuiPreviewCanvasViewport;
     hostFrame: GuiHostFrameState;
     hostPointerMove: GuiHostPointerMoveState;
@@ -169,6 +171,11 @@ export class GuiPreviewPanel {
         }
     }
 
+    setFont(font: PreviewFont) {
+        this.font = font;
+        if (this.hostFrame.kind === 'command-frame') this.render();
+    }
+
     setFontSize(size: number) {
         this.fontSize = size;
         this.render();
@@ -194,8 +201,9 @@ export class GuiPreviewPanel {
         }
         const ctx = this.contextState.ctx;
         if (this.hostFrame.kind === 'command-frame') {
-            const rendered = renderGuiPreviewFrameToCanvas(ctx, this.hostFrame.frame, size.width, size.height, { fontSize: this.fontSize });
+            const rendered = renderGuiPreviewFrameToCanvas(ctx, this.hostFrame.frame, size.width, size.height, { font: this.font });
             if (rendered.kind === 'err') {
+                if (rendered.error.kind === 'font-loading') return;
                 this.reportDebug({
                     kind: 'render-error',
                     windowId: this.hostFrame.windowId,

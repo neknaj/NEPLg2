@@ -1,3 +1,4 @@
+import type { PreviewFont } from '../gui-font/raster.js';
 import { GuiPreviewPanel, type GuiPreviewDrawableSurfaceSize } from './panel.js';
 import { openGuiVideoMemorySurface } from './video-memory-surface.js';
 import { decodeGuiWebHostPresentedFrame } from './host-bridge.js';
@@ -93,6 +94,7 @@ export class GuiFloatingWindowManager {
     nextZIndex: number;
     activeMove: WindowMoveState;
     fontSize: number;
+    private font: PreviewFont = { kind: 'loading' };
 
     constructor(layerEl: HTMLElement, debugContainer: HTMLElement) {
         this.layerEl = layerEl;
@@ -227,6 +229,7 @@ export class GuiFloatingWindowManager {
             kind: 'present',
             report: (record) => this.debugPanel.record(record),
         });
+        preview.setFont(this.font);
         preview.setFontSize(this.fontSize);
 
         this.layerEl.appendChild(frameEl);
@@ -265,6 +268,11 @@ export class GuiFloatingWindowManager {
             }
             this.applyRect(windowState, windowState.rect);
         }
+    }
+
+    setFont(font: PreviewFont) {
+        this.font = font;
+        for (const state of this.windows.values()) state.preview.setFont(font);
     }
 
     setFontSize(size: number) {

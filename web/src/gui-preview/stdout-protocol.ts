@@ -10,6 +10,9 @@ export const GUI_STDOUT_FRAME_BEGIN = 'NEPLG2_GUI_FRAME_BEGIN';
 export const GUI_STDOUT_FILL_RECT = 'NEPLG2_GUI_FILL_RECT';
 export const GUI_STDOUT_RGBA_ROW = 'NEPLG2_GUI_RGBA_ROW';
 export const GUI_STDOUT_TEXT_RUN = 'NEPLG2_GUI_TEXT_RUN';
+export const GUI_STDOUT_VERTICAL_TEXT_RUN = 'NEPLG2_GUI_VERTICAL_TEXT_RUN';
+export const GUI_STDOUT_TEXT_LINES = 'NEPLG2_GUI_TEXT_LINES';
+export const GUI_STDOUT_VERTICAL_TEXT_LINES = 'NEPLG2_GUI_VERTICAL_TEXT_LINES';
 export const GUI_STDOUT_ACTION_RECT = 'NEPLG2_GUI_ACTION_RECT';
 export const GUI_STDOUT_SESSION_STATE = 'NEPLG2_GUI_SESSION_STATE';
 export const GUI_STDOUT_ANIMATE_MS = 'NEPLG2_GUI_ANIMATE_MS';
@@ -41,6 +44,8 @@ export type GuiWebStdoutProtocolEvent =
     | { kind: 'animation-timer'; windowId: number; timerId: number; intervalMs: number }
     | { kind: 'error'; error: GuiWebStdoutProtocolError };
 
+type TextHeader = Omit<Extract<GuiPreviewDrawCommand, { kind: 'text-run' }>, 'text'>;
+
 type GuiWebStdoutProtocolState =
     | { kind: 'idle' }
     | {
@@ -51,6 +56,9 @@ type GuiWebStdoutProtocolState =
         height: number;
         commands: GuiPreviewDrawCommand[];
         inputTargets: GuiPreviewInputTarget[];
+        pendingText:
+            | { kind: 'none' }
+            | { kind: 'lines'; header: TextHeader; count: number; lines: string[] };
     };
 
 type ProtocolResult<Value> =
@@ -112,13 +120,18 @@ export class GuiWebStdoutProtocolParser {
         const events: GuiWebStdoutProtocolEvent[] = [];
         this.forwarding = false;
         if (this.pendingLine.length > 0) {
-            events.push(...this.handleLine(this.pendingLine));
+            if (this.state.kind === 'idle' || this.state.pendingText.kind === 'none') {
+                events.push(...this.handleLine(this.pendingLine));
+            }
             this.pendingLine = '';
         }
         if (this.state.kind === 'building-frame') {
+            const body = this.state.pendingText;
             events.push({
                 kind: 'error',
-                error: err('invalid-frame-state', '$', GUI_STDOUT_FRAME_END, 'end of stdout'),
+                error: body.kind === 'lines'
+                    ? err('invalid-text-run', '$.text', body.count + ' complete lines', body.lines.length + ' before end of stdout')
+                    : err('invalid-frame-state', '$', GUI_STDOUT_FRAME_END, 'end of stdout'),
             });
             this.state = { kind: 'idle' };
         }
@@ -126,6 +139,16 @@ export class GuiWebStdoutProtocolParser {
     }
 
     private handleLine(rawLine: string): GuiWebStdoutProtocolEvent[] {
+        // 宣言された行数までは命令名も空白も CR も本文の一部として扱う。
+        if (this.state.kind === 'building-frame' && this.state.pendingText.kind === 'lines') {
+            const body = this.state.pendingText;
+            body.lines.push(rawLine);
+            if (body.lines.length === body.count) {
+                this.state.commands.push({ ...body.header, text: body.lines.join('\n') });
+                this.state.pendingText = { kind: 'none' };
+            }
+            return [];
+        }
         const line = rawLine.trim();
         if (!isProtocolLine(line)) {
             if (this.state.kind === 'building-frame') {
@@ -148,8 +171,9 @@ export class GuiWebStdoutProtocolParser {
         if (line.startsWith(GUI_STDOUT_RGBA_ROW)) {
             return this.handleRgbaRow(line);
         }
-        if (line.startsWith(GUI_STDOUT_TEXT_RUN)) {
-            return this.handleTextRun(line);
+        if (line.startsWith(GUI_STDOUT_TEXT_RUN) || line.startsWith(GUI_STDOUT_VERTICAL_TEXT_RUN)
+            || line.startsWith(GUI_STDOUT_TEXT_LINES) || line.startsWith(GUI_STDOUT_VERTICAL_TEXT_LINES)) {
+            return this.handleTextRun(rawLine.trimStart().replace(/\r$/, ''));
         }
         if (line.startsWith(GUI_STDOUT_ACTION_RECT)) {
             return this.handleActionRect(line);
@@ -199,6 +223,7 @@ export class GuiWebStdoutProtocolParser {
             height: height.value,
             commands: [],
             inputTargets: [],
+            pendingText: { kind: 'none' },
         };
         return [];
     }
@@ -274,18 +299,35 @@ export class GuiWebStdoutProtocolParser {
     }
 
     private handleTextRun(line: string): GuiWebStdoutProtocolEvent[] {
+        // 先頭の 9 項目と区切り 1 文字を除き、本文の空白はそのまま渡す。
+        const header = line.match(/^\S+(?:\s+\S+){8}\s/);
+        const tokens = splitFields(header ? header[0] : line);
         if (this.state.kind === 'idle') {
             return [{
                 kind: 'error',
-                error: err('invalid-frame-state', '$', GUI_STDOUT_FRAME_BEGIN, GUI_STDOUT_TEXT_RUN),
+                error: err('invalid-frame-state', '$', GUI_STDOUT_FRAME_BEGIN, tokens[0]),
             }];
         }
-        const tokens = splitFields(line);
-        const parsed = parseTextRun(tokens);
+        const parsed = parseTextHeader(tokens);
         if (parsed.kind === 'err') {
             return this.abortFrameWithError(parsed.error);
         }
-        this.state.commands.push(parsed.value);
+        const block = tokens[0] === GUI_STDOUT_TEXT_LINES || tokens[0] === GUI_STDOUT_VERTICAL_TEXT_LINES;
+        if (!header) {
+            const path = block ? '$.lineCount' : '$.text';
+            return this.abortFrameWithError(err('invalid-text-run', path, block ? 'line count' : 'text field', 'missing'));
+        }
+        const field = line.slice(header[0].length);
+        if (block) {
+            const raw = field.trim();
+            const count = Number(raw);
+            if (!/^[0-9]+$/.test(raw) || count < 1 || count > 2147483647) {
+                return this.abortFrameWithError(err('invalid-text-run', '$.lineCount', 'positive i32', raw));
+            }
+            this.state.pendingText = { kind: 'lines', header: parsed.value, count, lines: [] };
+        } else {
+            this.state.commands.push({ ...parsed.value, text: field });
+        }
         return [];
     }
 
@@ -431,7 +473,14 @@ function parseRgbaRow(tokens: string[]): ProtocolResult<GuiPreviewDrawCommand> {
     };
 }
 
-function parseTextRun(tokens: string[]): ProtocolResult<GuiPreviewDrawCommand> {
+function parseTextHeader(tokens: string[]): ProtocolResult<TextHeader> {
+    const vertical = tokens[0] === GUI_STDOUT_VERTICAL_TEXT_RUN || tokens[0] === GUI_STDOUT_VERTICAL_TEXT_LINES;
+    if (!vertical && tokens[0] !== GUI_STDOUT_TEXT_RUN && tokens[0] !== GUI_STDOUT_TEXT_LINES) {
+        return {
+            kind: 'err',
+            error: err('invalid-text-run', '$.command', 'text run or text lines command', tokens[0]),
+        };
+    }
     const x = readInteger(tokens, 1, '$.origin.x', 'invalid-text-run');
     if (x.kind === 'err') return x;
     const y = readInteger(tokens, 2, '$.origin.y', 'invalid-text-run');
@@ -442,8 +491,6 @@ function parseTextRun(tokens: string[]): ProtocolResult<GuiPreviewDrawCommand> {
     if (align.kind === 'err') return align;
     const color = readColor(tokens, 5);
     if (color.kind === 'err') return color;
-    const text = readRest(tokens, 9, '$.text', 'invalid-text-run');
-    if (text.kind === 'err') return text;
     return {
         kind: 'ok',
         value: {
@@ -452,10 +499,10 @@ function parseTextRun(tokens: string[]): ProtocolResult<GuiPreviewDrawCommand> {
                 x: x.value,
                 y: y.value,
             },
-            text: text.value,
             color: color.value,
             size: size.value,
             align: align.value,
+            writingMode: vertical ? 'vertical-rl' : 'horizontal-tb',
         },
     };
 }

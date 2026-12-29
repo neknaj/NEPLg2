@@ -23,8 +23,10 @@ function assertSharedButtonCall(source, label) {
     assert.match(source, /gui_web_stdout_button/, `${label} must use gui_web_stdout_button`);
 }
 
+const buttonEmission = /\bgui_web_stdout_fill_rect\b[\s\S]*\btext\s+\w+\s+\w+[\s\S]*\bgui_web_stdout_action_rect\b/;
+
 function assertNoLocalButtonEmission(functionSource, label) {
-    assert.doesNotMatch(functionSource, /gui_web_stdout_fill_rect[\s\S]*gui_web_stdout_text_run[\s\S]*gui_web_stdout_action_rect/, `${label} must not hand-roll fill/text/action emission`);
+    assert.doesNotMatch(functionSource, buttonEmission, `${label} must not hand-roll fill/text/action emission`);
 }
 
 function runWebGuiExampleButtonHelperContractRegression() {
@@ -40,7 +42,8 @@ function runWebGuiExampleButtonHelperContractRegression() {
     assert.match(stdoutSource, /pub struct GuiWebButtonConfig/);
     assert.match(stdoutSource, /pub fn gui_web_button_config /);
     assert.match(stdoutSource, /pub fn gui_web_stdout_button /);
-    assert.match(stdoutSource, /gui_web_stdout_fill_rect[\s\S]*gui_web_stdout_text_run[\s\S]*gui_web_stdout_action_rect/);
+    const button = sliceBetween(stdoutSource, /^pub fn gui_web_stdout_button\b/m, /^pub fn gui_web_stdout_animation_timer\b/m);
+    assert.match(button, buttonEmission);
     assert.doesNotMatch(stdoutSource, /CanvasRenderingContext2D|HTMLCanvasElement|document\.|window\./);
 
     for (const [label, source] of [

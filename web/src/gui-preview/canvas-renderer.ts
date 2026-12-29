@@ -1,3 +1,4 @@
+import type { PreviewFont } from '../gui-font/raster.js';
 import {
     createGuiPreviewBitmapBuffer,
     fillGuiPreviewBitmapRect,
@@ -5,6 +6,7 @@ import {
 } from './bitmap-buffer.js';
 import { presentGuiPreviewBitmapToCanvas } from './bitmap-presenter.js';
 import {
+    prepareGuiPreviewCommands,
     rasterizeGuiPreviewCommand,
     type GuiPreviewBitmapViewport,
     type GuiPreviewRasterizeError,
@@ -19,7 +21,7 @@ export type GuiPreviewCanvasViewport = {
 };
 
 export type GuiPreviewCanvasRenderOptions = {
-    fontSize: number;
+    font: PreviewFont;
 };
 
 export type GuiPreviewCanvasRenderResult = {
@@ -52,7 +54,11 @@ export function renderGuiPreviewFrameToCanvas(
         frame.height * pixelViewport.scale + pixelRatio * 2,
         guiPreviewRgb(16, 24, 32),
     );
-    for (const command of frame.commands) {
+    const prepared = prepareGuiPreviewCommands(buffer, frame.commands, pixelViewport, options.font);
+    if (prepared.kind === 'err') {
+        return { kind: 'err', viewport, error: prepared.error };
+    }
+    for (const command of prepared.commands) {
         const rasterized = rasterizeGuiPreviewCommand(buffer, command, pixelViewport);
         if (rasterized.kind === 'err') {
             return { kind: 'err', viewport, error: rasterized.error };

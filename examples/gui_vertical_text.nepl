@@ -1,0 +1,93 @@
+//: # 星空観察会の案内
+//: 左に横書きの会場と定員、右に縦書きの案内と集合時刻を描く。
+//: 改行すると横書きは下へ、縦書きは左へ進む。定員と時刻は整数のまま渡す。
+//: Web ではウィンドウを閉じるか端末で Enter を押して終了する。
+//: CLI で --once を指定すると、描画命令を一度出力して終了する。
+
+#entry main
+#target std
+#indent 4
+#no_prelude
+
+#import "core/cast" as *
+#import "core/gui" as { GuiError, GuiWritingMode, Rgba8888, gui_point_new, gui_rect_new, rgba8888_new }
+#import "core/option" as { Option }
+#import "core/result" as *
+#import "core/str" as { eq }
+#import "platforms/gui/web/stdout_protocol" as *
+#import "std/env/cliarg" as { cliarg_get }
+#import "std/stdio/read/text" as { stdio_read_line_result }
+
+fn rgb %fn i32 fn i32 fn i32 Rgba8888 \red\green\blue:
+    let r %u8 cast red
+    let g %u8 cast green
+    let b %u8 cast blue
+    let a %u8 cast 255
+    rgba8888_new r g b a
+
+fn navy %fn void Rgba8888 \void: rgb 17 41 61
+fn paper %fn void Rgba8888 \void: rgb 250 244 222
+fn gold %fn void Rgba8888 \void: rgb 255 196 92
+
+//: 左右の領域を塗り分ける。
+fn panels %impure fn unit Result unit GuiError \_:
+    gui_web_stdout_fill_rect gui_rect_new 0 0 300 292 navy
+    |> and_then \_:
+        gui_web_stdout_fill_rect gui_rect_new 300 0 220 292 paper
+
+//: 主催者名と催事名を文字の大きさで区別する。
+fn heading %impure fn unit Result unit GuiError \_:
+    text gui_point_new 32 28 16 GuiWebTextAlign::Left gold "市民天文台"
+    |> and_then \_:
+        text gui_point_new 30 56 38 GuiWebTextAlign::Left paper "星空観察会"
+
+//: 横書きの原点は先頭行の左上に置く。
+fn location %impure fn unit Result unit GuiError \_:
+    gui_web_stdout_fill_rect gui_rect_new 32 116 232 2 gold
+    |> and_then \_:
+        text gui_point_new 32 144 20 GuiWebTextAlign::Left paper "会場　丘の上公園\n集合　東口の広場"
+
+//: 定員を整数のまま渡し、単位を右に配置する。
+fn capacity %impure fn unit Result unit GuiError \_:
+    text gui_point_new 32 224 20 GuiWebTextAlign::Left paper "定員"
+    |> and_then \_:
+        text gui_point_new 84 214 34 GuiWebTextAlign::Left gold 24
+    |> and_then \_:
+        text gui_point_new 130 224 20 GuiWebTextAlign::Left paper "名"
+
+//: 縦書きの原点は右端の列の左上に置く。次の列は 1 文字分だけ左に移る。
+fn invitation %impure fn unit Result unit GuiError \_:
+    text gui_point_new 452 44 28 GuiWritingMode::VerticalRl GuiWebTextAlign::Left navy "夜空を見上げて\n月と星を探そう"
+
+fn meeting %impure fn unit Result unit GuiError \_:
+    text gui_point_new 349 44 28 GuiWritingMode::VerticalRl GuiWebTextAlign::Left rgb 172 55 36 19
+    |> and_then \_:
+        text gui_point_new 351 108 24 GuiWritingMode::VerticalRl GuiWebTextAlign::Left navy "時集合"
+
+//: 直前の命令が成功したときだけ、次の命令を出力する。
+fn poster %impure fn void Result unit GuiError \void:
+    gui_web_stdout_frame_begin 1 520 292 "星空観察会"
+    |> and_then @panels
+    |> and_then @heading
+    |> and_then @location
+    |> and_then @capacity
+    |> and_then @invitation
+    |> and_then @meeting
+    |> and_then \_:
+        gui_web_stdout_frame_end
+
+fn once %impure fn void bool \void:
+    match cliarg_get 1:
+        Option::Some arg: eq arg "--once"
+        Option::None: false
+
+fn main %impure fn void i32 \void:
+    match poster:
+        Result::Err _: 1
+        Result::Ok _:
+            if once:
+                then: 0
+                else:
+                    match stdio_read_line_result:
+                        Result::Ok _: 0
+                        Result::Err _: 2

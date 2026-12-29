@@ -169,16 +169,23 @@ async function runWebGuiRuntimeBridgeRegression() {
     });
     assert.equal(pushedFill.kind, "ok");
     assert.equal(pushedFill.value, "pushed");
+    const streamText = {
+        kind: "text-run",
+        origin: { x: 10, y: 20 },
+        text: "stream",
+        color: { kind: "rgba8888", red: 240, green: 245, blue: 250, alpha: 255 },
+        size: 13,
+        align: "center",
+    };
+    const invalidMode = target.neplGuiHost.pushCommand({
+        frameId: beginFrame.value,
+        command: { ...streamText, writingMode: "vertical-lr" },
+    });
+    assert.equal(invalidMode.kind, "err");
+    assert.equal(invalidMode.error.path, "$.command.writingMode");
     const pushedText = target.neplGuiHost.pushCommand({
         frameId: beginFrame.value,
-        command: {
-            kind: "text-run",
-            origin: { x: 10, y: 20 },
-            text: "stream",
-            color: { kind: "rgba8888", red: 240, green: 245, blue: 250, alpha: 255 },
-            size: 13,
-            align: "center",
-        },
+        command: { ...streamText, writingMode: "vertical-rl" },
     });
     assert.equal(pushedText.kind, "ok");
     const pushedRow = target.neplGuiHost.pushCommand({
@@ -205,6 +212,7 @@ async function runWebGuiRuntimeBridgeRegression() {
     assert.equal(receivedFrames[2].commands.length, 3);
     assert.equal(receivedFrames[2].commands[0].kind, "fill-rect");
     assert.equal(receivedFrames[2].commands[1].kind, "text-run");
+    assert.equal(receivedFrames[2].commands[1].writingMode, "vertical-rl");
     assert.equal(receivedFrames[2].commands[2].kind, "rgba-row");
 
     const invalidFrameId = target.neplGuiHost.pushCommand({

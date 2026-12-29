@@ -185,7 +185,7 @@ fn counter_present_button %impure fn GuiRect impure fn Rgba8888 impure fn Rgba88
     gui_web_stdout_button config
 
 fn counter_present_value %impure fn GuiRect impure fn GuiPoint impure fn Rgba8888 impure fn Rgba8888 impure fn i32 Result unit GuiError \button_rect\value_origin\button_color\text_color\value:
-    match gui_web_stdout_text_i32 value_origin 28 GuiWebTextAlign::Center text_color value:
+    match text value_origin 28 GuiWebTextAlign::Center text_color value:
         Result::Ok _:
             counter_present_button button_rect button_color text_color
         Result::Err err:

@@ -405,7 +405,7 @@ fn sci_present_display %impure fn ScientificCalculatorModel Result unit GuiError
     match gui_web_stdout_fill_rect display_rect sci_color_display:
         Result::Ok _:
             let origin %GuiPoint gui_point_new 322 38
-            gui_web_stdout_text_i32 origin 28 GuiWebTextAlign::Right sci_color_text sci_model_value &model
+            text origin 28 GuiWebTextAlign::Right sci_color_text sci_model_value &model
         Result::Err error:
             Result::Err error
 

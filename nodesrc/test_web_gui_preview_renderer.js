@@ -19,7 +19,17 @@ async function loadGuiPreviewBitmapModules() {
     const rasterizerPath = path.resolve(__dirname, "..", "web", "dist_ts", "gui-preview", "bitmap-rasterizer.js");
     const commandsPath = path.resolve(__dirname, "..", "web", "dist_ts", "gui-preview", "commands.js");
     const canvasRendererPath = path.resolve(__dirname, "..", "web", "dist_ts", "gui-preview", "canvas-renderer.js");
+    const dist = path.resolve(__dirname, "..", "web", "dist_ts");
+    const { VFS } = await import(pathToFileURL(path.join(dist, "runtime", "vfs.js")).href);
+    const { createPreviewFont } = await import(pathToFileURL(path.join(dist, "gui-font", "raster.js")).href);
+    const vfs = new VFS();
+    const resource = "fonts/HackGenConsoleNF-Regular.ttf";
+    vfs.writeFile("/" + resource, fs.readFileSync(path.join(__dirname, "..", "web", "src", resource)));
+    const wasm = fs.readFileSync(path.join(dist, "gui-font", "font-preview.wasm"));
+    const font = createPreviewFont(await WebAssembly.compile(wasm), vfs);
+    assert.equal(font.kind, "ready");
     return {
+        font,
         buffer: await import(pathToFileURL(bufferPath).href),
         rasterizer: await import(pathToFileURL(rasterizerPath).href),
         commands: await import(pathToFileURL(commandsPath).href),
@@ -54,10 +64,10 @@ async function runWebGuiPreviewRendererRegression() {
     assert.match(bitmapBufferSource, /createGuiPreviewBitmapBuffer/);
     assert.match(bitmapBufferSource, /Uint8ClampedArray/);
     assert.match(bitmapRasterizerSource, /rasterizeGuiPreviewRgbaRow/);
-    assert.match(bitmapRasterizerSource, /GUI_PREVIEW_BITMAP_FONT/);
-    assert.match(bitmapRasterizerSource, /unsupported-scalar/);
+    assert.match(bitmapRasterizerSource, /prepareGuiPreviewCommands/);
+    assert.match(bitmapRasterizerSource, /font\.rasterize\(requests\)/);
     assert.match(bitmapRasterizerSource, /invalid-geometry/);
-    assert.doesNotMatch(bitmapRasterizerSource, /\?\] \?\? GUI_PREVIEW_BITMAP_FONT/);
+    assert.doesNotMatch(bitmapRasterizerSource, /GUI_PREVIEW_BITMAP_FONT|\.toUpperCase\(/);
     assert.match(bitmapPresenterSource, /putImageData/);
     assert.match(bitmapPresenterSource, /guiPreviewImageDataCache = new WeakMap/);
     assert.match(panelSource, /presentHostFrame\(frame: GuiPreviewCommandFrame, windowId: number\)/);
@@ -87,26 +97,20 @@ async function runWebGuiPreviewRendererRegression() {
     assert.match(guiTuiImplementationPlan, /FHD 60 fps/);
 
     const buffer = modules.buffer.createGuiPreviewBitmapBuffer(64, 32, modules.commands.guiPreviewRgb(0, 0, 0));
-    const ascii = modules.rasterizer.rasterizeGuiPreviewCommand(buffer, {
-        kind: "text-run",
-        origin: { x: 0, y: 0 },
-        text: "ABC?",
+    const viewport = { left: 0, top: 0, scale: 1 };
+    const command = {
+        kind: "text-run", origin: { x: 0, y: 0 }, text: "a日本語",
         color: modules.commands.guiPreviewRgb(255, 255, 255),
-        size: 14,
-        align: "left",
-    }, { left: 0, top: 0, scale: 1 });
-    assert.equal(ascii.kind, "ok");
-
-    const unsupported = modules.rasterizer.rasterizeGuiPreviewCommand(buffer, {
-        kind: "text-run",
-        origin: { x: 0, y: 0 },
-        text: "日本語",
-        color: modules.commands.guiPreviewRgb(255, 255, 255),
-        size: 14,
-        align: "left",
-    }, { left: 0, top: 0, scale: 1 });
-    assert.equal(unsupported.kind, "err");
-    assert.equal(unsupported.error.kind, "unsupported-scalar");
+        size: 14, align: "left", writingMode: "horizontal-tb",
+    };
+    const vector = modules.rasterizer.prepareGuiPreviewCommands(buffer, [command], viewport, modules.font);
+    assert.equal(vector.kind, "ok");
+    const first = modules.rasterizer.rasterizeGuiPreviewCommand(buffer, vector.commands[0], viewport);
+    assert.equal(first.kind, "ok");
+    assert.ok(buffer.pixels.some((value, index) => index % 4 === 0 && value > 0 && value < 255));
+    const unsupported = modules.rasterizer.prepareGuiPreviewCommands(
+        buffer, [{ ...command, text: "\u0378" }], viewport, modules.font);
+    assert.deepEqual(unsupported, { kind: "err", error: { kind: "missing-glyph" } });
 
     const zeroRectBuffer = modules.buffer.createGuiPreviewBitmapBuffer(4, 4, modules.commands.guiPreviewRgb(0, 0, 0));
     const zeroRect = modules.rasterizer.rasterizeGuiPreviewCommand(zeroRectBuffer, {
@@ -148,7 +152,7 @@ async function runWebGuiPreviewRendererRegression() {
             "Web GUI canvas presentation keeps frame pixels at one-to-one scale during window resize",
             "Web GUI renderer reuses bitmap and ImageData objects for same-size frames",
             "Web GUI docs define FHD 60fps as the minimum visible pixel surface target",
-            "Web GUI bitmap text returns typed unsupported errors instead of replacement glyph fallback",
+            "Web GUI vector text preserves Japanese and reports missing glyphs",
             "Web GUI zero-size fill rectangles do not draw and invalid geometry returns typed errors",
             "Web GUI canvas presentation is putImageData-only at runtime",
             "Web GUI renderer leaves frame title to the floating window titlebar",
@@ -222,6 +226,7 @@ function renderWithFakeCanvas(modules) {
                     kind: "text-run",
                     origin: { x: 4, y: 2 },
                     text: "OK",
+                    writingMode: "horizontal-tb",
                     color: modules.commands.guiPreviewRgb(255, 255, 255),
                     size: 14,
                     align: "left",
@@ -242,8 +247,8 @@ function renderWithFakeCanvas(modules) {
             ],
             inputTargets: [],
         };
-        const first = modules.canvasRenderer.renderGuiPreviewFrameToCanvas(ctx, firstFrame, 64, 48, { fontSize: 14 });
-        const second = modules.canvasRenderer.renderGuiPreviewFrameToCanvas(ctx, secondFrame, 64, 48, { fontSize: 14 });
+        const first = modules.canvasRenderer.renderGuiPreviewFrameToCanvas(ctx, firstFrame, 64, 48, { font: modules.font });
+        const second = modules.canvasRenderer.renderGuiPreviewFrameToCanvas(ctx, secondFrame, 64, 48, { font: modules.font });
         assert.equal(first.kind, "ok");
         return { rendered: second, putImageDataCalls, setTransformCalls, imageData: lastImageData, imageDataConstructs };
     } finally {
@@ -276,14 +281,15 @@ function renderUnsupportedTextWithFakeCanvas(modules) {
                 {
                     kind: "text-run",
                     origin: { x: 2, y: 2 },
-                    text: "日本語",
+                    text: "\u0378",
+                    writingMode: "horizontal-tb",
                     color: modules.commands.guiPreviewRgb(255, 255, 255),
                     size: 14,
                     align: "left",
                 },
             ],
             inputTargets: [],
-        }, 64, 48, { fontSize: 14 });
+        }, 64, 48, { font: modules.font });
         return { rendered, putImageDataCalls };
     } finally {
         globalThis.ImageData = previousImageData;
@@ -298,4 +304,5 @@ function pixelRgba(imageData, x, y) {
 
 module.exports = {
     runWebGuiPreviewRendererRegression,
+    loadGuiPreviewBitmapModules,
 };

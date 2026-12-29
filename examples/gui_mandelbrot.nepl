@@ -862,13 +862,13 @@ fn mandelbrot_present_status %impure fn MandelbrotModel Result unit GuiError \mo
     let origin_mode %GuiPoint gui_point_new 68 y
     let mode %MandelbrotMode mandelbrot_model_mode &model
     let mode_code %i32 mandelbrot_mode_debug_code mode
-    match gui_web_stdout_text_i32 origin_mode 12 GuiWebTextAlign::Center mandelbrot_color_text mode_code:
+    match text origin_mode 12 GuiWebTextAlign::Center mandelbrot_color_text mode_code:
         Result::Ok _:
             let origin_width %GuiPoint gui_point_new 156 y
-            match gui_web_stdout_text_i32 origin_width 12 GuiWebTextAlign::Center mandelbrot_color_text mandelbrot_model_sample_width &model:
+            match text origin_width 12 GuiWebTextAlign::Center mandelbrot_color_text mandelbrot_model_sample_width &model:
                 Result::Ok _:
                     let origin_height %GuiPoint gui_point_new 230 y
-                    gui_web_stdout_text_i32 origin_height 12 GuiWebTextAlign::Center mandelbrot_color_text mandelbrot_model_sample_height &model
+                    text origin_height 12 GuiWebTextAlign::Center mandelbrot_color_text mandelbrot_model_sample_height &model
                 Result::Err err:
                     Result::Err err
         Result::Err err:

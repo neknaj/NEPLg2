@@ -1,20 +1,25 @@
-// 描画命令の結果を、文字を一点ずつ展開する独立した実装と照合する。
+// NEPL の描画器を Web のホストに接続し、字形、配置、色、転送を照合する。
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const test: typeof import("node:test") = require("node:test");
 const path = require("node:path") as typeof import("node:path");
 const { pathToFileURL } = require("node:url") as typeof import("node:url");
 type Preview = typeof import("../web/src/gui-preview/bitmap-rasterizer.js");
 type Presenter = typeof import("../web/src/gui-preview/bitmap-presenter.js");
-type Command = Extract<Parameters<Preview["rasterizeGuiPreviewCommand"]>[1], { kind: "text-run" }>;
+type Command = Extract<Parameters<Preview["prepareGuiPreviewCommands"]>[1][number], { kind: "text-run" }>;
 type ImageBuffer = Parameters<Preview["rasterizeGuiPreviewCommand"]>[0];
+type ReadyFont = Extract<import("../web/src/gui-font/raster.js").PreviewFont, { kind: "ready" }>;
+type Request = import("../web/src/gui-font/raster.js").TextRequest;
+type Modules = { rasterizer: Preview; buffer: typeof import("../web/src/gui-preview/bitmap-buffer.js"); font: ReadyFont };
+const { loadGuiPreviewBitmapModules }: { loadGuiPreviewBitmapModules(): Promise<Modules> } =
+    require("./test_web_gui_preview_renderer.js");
+const { createHash } = require("node:crypto") as typeof import("node:crypto");
 const loadModule = (name: string) => import(pathToFileURL(path.join(__dirname, "../web/dist_ts/gui-preview", name)).href);
 
-const alphabet: Record<string, string[]> = {
-    A: ["01110","10001","10001","11111","10001","10001","10001"],
-    B: ["11110","10001","10001","11110","10001","10001","11110"],
-    W: ["10001","10001","10001","10101","10101","10101","01010"],
-    " ": Array(7).fill("00000"),
-};
+const viewport = { left: 0, top: 0, scale: 1 };
+const foreground = { kind: "rgba8888" as const, red: 243, green: 123, blue: 29, alpha: 219 };
+const background = { kind: "rgba8888" as const, red: 5, green: 15, blue: 44, alpha: 255 };
+const sample: Command = { kind: "text-run", origin: { x: 4, y: 7 }, text: "AあO",
+    size: 28, align: "left", color: foreground, writingMode: "horizontal-tb" };
 
 function image(width: number, offset: number): ImageBuffer {
     const pixels = new Uint8ClampedArray(new ArrayBuffer(width * 34 * 4 + offset + 8), offset, width * 34 * 4);
@@ -22,71 +27,132 @@ function image(width: number, offset: number): ImageBuffer {
     return { width, height: 34, pixels };
 }
 
-function reference(image: ImageBuffer, command: Command) {
-    const { pixels, width, height } = image;
-    const { origin, color, text, align } = command;
-    const scale = Math.max(1, Math.floor(command.size / 7));
-    const length = (6 * text.length - 1) * scale;
-    const start = origin.x - length * (align === "left" ? 0 : align === "center" ? 0.5 : 1);
-    const alpha = color.alpha / 255;
-    const rgba = [color.red, color.green, color.blue, 255];
-    for (let i = 0; i < text.length; i++) {
-        const glyph = alphabet[text[i].toUpperCase()];
-        for (let y = 0; y < 7; y++) {
-            for (let x = 0; x < 5; x++) {
-                if (glyph[y][x] !== "1") continue;
-                const left = start + (6 * i + x) * scale;
-                const top = origin.y + y * scale;
-                for (let row = Math.floor(top); row < Math.ceil(top + scale); row++) {
-                    for (let col = Math.floor(left); col < Math.ceil(left + scale); col++) {
-                        if (row < 0 || row >= height || col < 0 || col >= width) continue;
-                        for (let c = 0; c < 4; c++) {
-                            const p = 4 * (row * width + col) + c;
-                            pixels[p] = Math.round(alpha * rgba[c] + (1 - alpha) * pixels[p]);
-                        }
-                    }
-                }
-            }
-        }
+function draw(m: Modules, frames: readonly import("../web/src/gui-preview/commands.js").GuiPreviewDrawCommand[],
+    buffer = m.buffer.createGuiPreviewBitmapBuffer(80, 40, background), view = viewport) {
+    const prepared = m.rasterizer.prepareGuiPreviewCommands(buffer, frames, view, m.font);
+    assert.equal(prepared.kind, "ok");
+    for (const command of prepared.commands) {
+        assert.equal(m.rasterizer.rasterizeGuiPreviewCommand(buffer, command, view).kind, "ok");
     }
+    return buffer.pixels;
 }
 
-const viewport = { left: 0, top: 0, scale: 1 };
-const color = { kind: "rgba8888" as const, red: 83, green: 255, blue: 7, alpha: 255 };
+test("Web の合成結果は輪郭から独立に算出した RGBA8888 と一致する", async () => {
+    const m = await loadGuiPreviewBitmapModules();
+    // test_gui_font_pixels.js と同じ輪郭、基準線 31 と 17、前景色、背景色を使用する。
+    const cases: [Partial<Command>, string][] = [
+        [{}, "c9c6c4b14dd2fffabb9affb47529212bc2796157dae4c9f07ce733f1a1fa7ef5"],
+        [{ text: "A O" }, "b5272a5d3352ae5ce0b194b22e658c543706ab13c1c041bbec949ff5393eba29"],
+        [{ origin: { x: -7, y: -7 } }, "36cba329a660067cf19fe00ad71043946ae82ed4c72f94e52c38361f63fa2d12"],
+        [{ text: "" }, "e5abe20ce07115243add932e2477601fe3684a05fc45f122f12818f1497fa8fd"],
+    ];
+    for (const [overrides, expected] of cases) {
+        const pixels = draw(m, [{ ...sample, ...overrides }]);
+        assert.equal(createHash("sha256").update(pixels).digest("hex"), expected);
+    }
+    assert.notDeepEqual(draw(m, [{ ...sample, text: "a" }]), draw(m, [{ ...sample, text: "A" }]));
+    const cover = { kind: "fill-rect" as const, rect: { x: 0, y: 0, width: 80, height: 40 }, color: background };
+    assert.deepEqual(draw(m, [sample, cover]), draw(m, []));
+    assert.deepEqual(draw(m, [cover, sample]), draw(m, [sample]));
+});
 
-test("text pixels match at fractional origins, all alignments, clipping edges and different row strides", async () => {
-    const { rasterizeGuiPreviewCommand }: Preview = await loadModule("bitmap-rasterizer.js");
-    let n = 0;
-    for (const size of [7, 14, 21, 28, 35]) {
-        for (const align of ["left", "center", "right"] as const) {
-            for (const alpha of [255, 0, 1, 127, 254]) {
-                for (const [x, y] of [[1, 2], [-3, -4], [62.25, 7.5], [91, 25], [119, -1]]) {
-                    const width = n++ % 2 === 0 ? 100 : 113;
-                    const offset = [0, 4, 1][n % 3];
-                    const actual = image(width, offset);
-                    const expected = image(width, offset);
-                    const cmd: Command = { kind: "text-run", origin: { x, y }, color: { ...color, alpha },
-                        text: "aB W", size, align };
-                    reference(expected, cmd);
-                    assert.equal(rasterizeGuiPreviewCommand(actual, cmd, viewport).kind, "ok");
-                    assert.deepEqual(new Uint8Array(actual.pixels.buffer), new Uint8Array(expected.pixels.buffer),
-                        JSON.stringify({ width, offset, cmd }));
-                }
-            }
+test("縦書きの改行は左へ、横書きの改行は下へ 1 em 進む", async () => {
+    const m = await loadGuiPreviewBitmapModules();
+    for (const writingMode of ["horizontal-tb", "vertical-rl"] as const) {
+        const first = { ...sample, size: 18, origin: { x: 34, y: 2 }, text: "あ", writingMode };
+        const next = { ...first, origin: writingMode === "vertical-rl" ? { x: 16, y: 2 } : { x: 34, y: 20 }, text: "い" };
+        const expected = draw(m, [first, next]);
+        assert.notDeepEqual(expected, draw(m, [first]));
+        for (const newline of ["\n", "\r", "\r\n"]) {
+            assert.deepEqual(draw(m, [{ ...first, text: "あ" + newline + "い" }]), expected);
         }
     }
 });
 
-test("unsupported code points do not leave a partially drawn run", async () => {
-    const { rasterizeGuiPreviewCommand }: Preview = await loadModule("bitmap-rasterizer.js");
-    const buffer = image(45, 0);
+test("空白の送り幅と透明な画素はマスクの再利用後も変化しない", async () => {
+    const { font } = await loadGuiPreviewBitmapModules();
+    for (const mode of ["horizontal-tb", "vertical-rl"] as const) {
+        const request: Request = { text: "\u3000A", x: 8, y: 2, em: 16, width: 80, height: 40, mode, align: "left" };
+        // 同梱書体の横書きで U+3000 の送り幅は U+0020 の 2 倍、縦書きでは同じ 1 em である。
+        const equivalent = { ...request, text: mode === "horizontal-tb" ? "  A" : " A" };
+        const blank = { ...request, text: " \u3000" };
+        const first = font.rasterize([request, equivalent, blank]);
+        assert.equal(first.kind, "ok");
+        const [full, spaces, empty] = first.masks;
+        assert.equal(full.kind, "mask");
+        assert.ok(full.alpha.some(alpha => alpha > 0));
+        assert.deepEqual(full, spaces);
+        if (empty.kind === "mask") assert.ok(empty.alpha.every(alpha => alpha === 0));
+        const second = font.rasterize([blank, request]);
+        assert.equal(second.kind, "ok");
+        assert.equal(second.masks[0], empty);
+        assert.equal(second.masks[1], full);
+    }
+});
+
+test("整列、表示倍率、画像の行幅と画素列の先頭位置を区別する", async () => {
+    const m = await loadGuiPreviewBitmapModules();
+    for (const offset of [0, 1, 4]) {
+        for (const width of [32, 79]) {
+            // 同梱書体の A の送り幅は 540 / 1024 em。28 px では切り上げて 15 px。
+            const a = { ...sample, text: "A", origin: { x: 12, y: 1 } };
+            const expected = draw(m, [a], image(width, offset));
+            for (const [align, x] of [["center", 19], ["right", 27]] as const) {
+                assert.deepEqual(draw(m, [{ ...a, align, origin: { x, y: 1 } }], image(width, offset)), expected);
+            }
+            assert.deepEqual(draw(m, [{ ...a, size: 14, origin: { x: 5.75, y: 0.5 } }], image(width, offset),
+                { left: 0.5, top: 0, scale: 2 }), expected);
+        }
+    }
+    const clear = m.buffer.createGuiPreviewBitmapBuffer(1, 1, { ...background, alpha: 0 });
+    m.buffer.writeGuiPreviewBitmapPixel(clear, 0, 0, foreground);
+    assert.deepEqual([...clear.pixels], [243, 123, 29, 219]);
+    m.buffer.writeGuiPreviewBitmapPixel(clear, 0, 0, { ...background, alpha: 85 });
+    const red = Math.floor((5 * 85 * 255 + 243 * 219 * 170) / (85 * 255 + 219 * 170));
+    assert.equal(clear.pixels[0], red);
+    assert.equal(clear.pixels[3], Math.floor((85 * 255 + 219 * 170) / 255));
+});
+
+test("文字列の失敗で描画途中の画像を公開せず、次のフレームを処理する", async () => {
+    const m = await loadGuiPreviewBitmapModules();
+    const buffer = image(80, 1);
     const before = buffer.pixels.slice();
-    for (const text of ["A日", "A😀", "a".repeat(400) + "日"]) {
-        const result = rasterizeGuiPreviewCommand(buffer,
-            { kind: "text-run", origin: { x: 0, y: 1 }, text, size: 7, align: "left", color }, viewport);
-        assert.deepEqual(result, {kind: "err", error: {kind: "unsupported-scalar", scalar: [...text].at(-1)!.codePointAt(0)}});
+    for (const [text, kind] of [["A\u0378", "missing-glyph"], ["A\u{10ffff}", "unsupported-cmap"],
+        ["A\ud800", "invalid-text"], ["\udffe", "invalid-text"]]) {
+        const result = m.rasterizer.prepareGuiPreviewCommands(buffer, [sample, { ...sample, text }], viewport, m.font);
+        assert.deepEqual(result, { kind: "err", error: { kind } });
         assert.deepEqual(buffer.pixels, before);
     }
+    for (const size of [-1, 0, Infinity, 1025]) {
+        const result = m.rasterizer.prepareGuiPreviewCommands(buffer, [{ ...sample, size }], viewport, m.font);
+        assert.equal(result.kind, "err");
+    }
+    assert.equal(m.rasterizer.prepareGuiPreviewCommands(buffer, [], viewport, { kind: "loading" }).kind, "ok");
+    assert.deepEqual(m.rasterizer.prepareGuiPreviewCommands(buffer, [sample], viewport, { kind: "loading" }),
+        { kind: "err", error: { kind: "font-loading" } });
+    assert.deepEqual(draw(m, [{ ...sample, origin: { x: 200, y: 0 } }], buffer), before);
+    assert.notDeepEqual(draw(m, [sample], buffer), before);
+});
+
+test("同一書体内の同じ要求だけを共有し、空の要求にも 1 回応答する", async () => {
+    const m = await loadGuiPreviewBitmapModules();
+    const r: Request = { text: "A", x: 4, y: 7, em: 28, width: 80, height: 40, mode: "horizontal-tb", align: "left" };
+    const first = m.font.rasterize([r, { ...r }, { ...r, width: 0 }, { ...r, text: "" }]);
+    assert.equal(first.kind, "ok");
+    assert.equal(first.masks.length, 4);
+    assert.equal(first.masks[0], first.masks[1]);
+    assert.deepEqual(first.masks.slice(2), [{ kind: "empty" }, { kind: "empty" }]);
+    const second = m.font.rasterize([{ ...r, mode: "vertical-rl" }, r, { ...r, align: "right" }]);
+    assert.equal(second.kind, "ok");
+    assert.equal(first.masks[0], second.masks[1]);
+    assert.notEqual(second.masks[0], second.masks[1]);
+    assert.notEqual(second.masks[1], second.masks[2]);
+    const many = m.font.rasterize(Array.from({ length: 130 }, (_, i) => ({ ...r, x: 100 + i })));
+    assert.equal(many.kind, "ok");
+    const again = m.font.rasterize([r]);
+    assert.equal(again.kind, "ok");
+    assert.notEqual(first.masks[0], again.masks[0]);
+    assert.deepEqual(first.masks[0], again.masks[0]);
 });
 
 test("image presentation respects offsets, source replacement and shared memory updates", async () => {

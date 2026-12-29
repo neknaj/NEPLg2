@@ -1,16 +1,29 @@
-# Web プレビューのビットマップ文字描画
+# Web プレビューの文字描画
 
-[bitmap-rasterizer.ts](../../web/src/gui-preview/bitmap-rasterizer.ts) は固定の 5×7 字形を拡大して RGBA8888 の画像を生成する。英小文字には大文字の字形を使う。文字列の途中に未対応の文字があれば、文字列の描画を開始する前に `unsupported-scalar` とその符号位置を返す。フォントファイルの解析と日本語の組版はこの経路の対象外である。
+## ベクターフォントと画素合成
 
-## 画面の行幅と倍率を使って書き込み位置を記録する
+[星空観察会の案内](../../examples/gui_vertical_text.nepl)は横書きと縦書きを同じ画面に配置する。文字列と整数の両方を `text` に渡せる。方向を省略すると横書きとなる。`GuiWritingMode::VerticalRl` では上から下へ進み、改行すると左の列へ移る。
 
-各字形を横方向に連続する区間に変換する。画面内に収まる整数座標の 1〜4 倍の字形は、先頭画素からの相対位置を倍率ごとに記録する。行幅を変更すると、次の行の画素位置が変わるため、該当する字形の相対位置を再計算する。画面の境界や大きな倍率では、各区間を描画領域に切り詰める。
+[Web 用の描画プログラム](../../web/gui/font-preview.nepl)は同梱書体の輪郭から字形を生成する。描画位置、対応する文字と書字方向の制約は[描画仕様](gui_font_rendering_spec.md#web-プレビューのベクターフォント描画)を参照する。[ホスト](../../web/src/gui-font/raster.ts)は未描画の文字列をフレームごとにまとめて渡し、書体ごとに最大 128 件、合計 4 MiB までの被覆率を保持する。色だけを変更するときは同じ被覆率を再利用する。
 
-半透明の文字を小数座標に描くと、丸めた隣接区間が同じ画素を覆うことがある。個々の点を順に合成して従来の重なりを維持する。同じ色については、背景の成分値 0〜255 に対する合成結果を表に保持する。文字列から字形の列への対応は UTF-16 の長さ 256 以下の文字列を最大 128 件保持する。
+[画素合成](../../web/src/gui-preview/bitmap-rasterizer.ts)では、1 画素内の 4 標本のうち字形に含まれる標本数を復元する。この数に文字色のアルファ値を掛けて 4 で割り、端数を切り捨てる。[標準ライブラリの合成規則](../../stdlib/alloc/gui/render2d/composite.nepl)と同じ順序で演算し、透明な背景でも色を保持する。表示には `putImageData` を使う。
 
-[bitmap-buffer.ts](../../web/src/gui-preview/bitmap-buffer.ts) は、4 バイト境界に整列した不透明な画素を 32 ビット単位で書き込む。色の各成分を 1 バイトずつ並べて同じ領域を整数として読むため、CPU のバイト順に依存しない。[bitmap-presenter.ts](../../web/src/gui-preview/bitmap-presenter.ts) は通常の配列の表示範囲を [ImageData](https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#imagedata) と共有する。共有メモリの画素は転送用の配列に複製し、その領域を再利用する。
+## 現行の検査と計測
 
-## 1 万 2000 字を描画したときの処理時間
+リポジトリのルートで次のコマンドを実行する。Trunk が描画用 Wasm と TypeScript の出力を用意する。
+
+```sh
+trunk build
+node --test nodesrc/test_gui_bitmap_text.cts nodesrc/test_web_gui_font_host.mts
+node nodesrc/test_gui_font_pixels.js
+node nodesrc/bench_gui_text.cts
+```
+
+[計測プログラム](../../nodesrc/bench_gui_text.cts)は Node.js 上で、書体の読み込み、初回の描画、被覆率の再利用、画素の合成を分けて測定する。反復時の値は予備実行 10 回に続く 61 回の中央値と 95 パーセンタイルである。Canvas への転送とディスプレイの更新は測定範囲に含まない。
+
+## 旧ビットマップ描画の測定記録
+
+次の表は、固定の 5×7 字形を拡大していた [2026 年 12 月 25 日の描画器](https://github.com/neknaj/NEPLg2/blob/49353a078/web/src/gui-preview/bitmap-rasterizer.ts)の測定結果である。現行のベクターフォント描画には適用できない。
 
 2026 年 12 月 25 日に Windows の Headless Chrome 159 で、1920×1080 の Canvas に 1 行 160 字、75 行の英数字と記号を描画した。文字の高さは 14 px、描画倍率は 1、背景と文字は不透明である。各処理を 6 回実行した後、続く 41 回を計測した。比較元は `c474dd2f8` である。
 
@@ -21,10 +34,3 @@
 | 背景の初期化から `putImageData` の呼び出し完了まで | 40.5 ms | 4.7 ms | 6.7 ms |
 
 各行を独立に測定した。Canvas のコンテキストは `willReadFrequently: true` で作成し、描画後に全画素の一致を確認した。表示装置の走査やブラウザの画面合成に要する時間は含まない。この測定だけでは別の環境でのフレームレートを保証できない。
-
-[計測プログラム](../../nodesrc/bench_gui_text.cts) は Node.js 上で画面の消去、同じ文字の反復、英数字と記号、半透明、画面端での切り詰めを分けて測る。出力は 10 回の予備実行後の 61 回の中央値と 95 パーセンタイルである。再現時は TypeScript のビルド後に以下を実行する。
-
-```sh
-node --test nodesrc/test_gui_bitmap_text.cts
-node nodesrc/bench_gui_text.cts
-```

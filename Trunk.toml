@@ -10,3 +10,13 @@ ignore = ["web/dist_ts"]
 stage = "pre_build"
 command = "npm.cmd"
 command_arguments = ["--prefix", "web", "run", "build:ts"]
+
+[[hooks]]
+stage = "pre_build"
+command = "cargo"
+command_arguments = [
+    "run", "--quiet", "-p", "nepl-cli", "--",
+    "--stdlib-root", "stdlib", "-i", "web/gui/font-preview.nepl",
+    "--target", "core", "--profile", "release", "--emit", "wasm",
+    "-o", "web/dist_ts/gui-font/font-preview",
+]

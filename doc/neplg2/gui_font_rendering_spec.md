@@ -8,9 +8,9 @@
 
 NEPLg2 GUI は Web、native、bare、offscreen、headless で同じ application code を動かす。そのため、font は browser font object、DOM、Canvas2D text API、CoreText、DirectWrite、fontconfig を標準 API の authority にしない。Host は font bytes と resource access を提供し、NEPL 側の font/layout/rendering library が metrics、shaping、rasterization、描画後 bounds を計算する。
 
-## 登録済みの書体で文字列を描く
+## 登録済みの書体による文字列の描画
 
-`alloc/gui/font/raster` の `rasterize` は、登録済みの書体、UTF-8 の文字列、描画条件を受け取り、上の行から順に詰めた RGBA8888 の画像を返す。文字列は左から右へ 1 行で並べる。書体と描画条件は借用する。返された `ByteBuf` は呼び出し側が所有し、使い終わったら `free` で解放する。失敗した場合の作業領域は描画器が解放する。
+[`rasterize`](../../stdlib/alloc/gui/font/raster.nepl) は登録済みの書体と描画条件を借用し、上の行から順に詰めた RGBA8888 の画像を返す。第 2 引数が `str` なら左から右への横書きになる。`GuiFontRasterText` なら本文と組方向を指定できる。返された `ByteBuf` は呼び出し側が所有し、使い終わったら `free` で解放する。失敗した場合の作業領域は描画器が解放する。
 
 ```neplg2
 #import "alloc/gui/font/registered_face" as *
@@ -18,6 +18,7 @@ NEPLg2 GUI は Web、native、bare、offscreen、headless で同じ application 
 #import "alloc/io/bytebuf" as *
 #import "core/cast" as *
 #import "core/gui/color" as *
+#import "core/gui/font" as { GuiWritingMode }
 #import "core/result" as *
 
 fn sample %fn &GuiFontRegisteredFace Result ByteBuf GuiFontRasterError \face:
@@ -25,6 +26,10 @@ fn sample %fn &GuiFontRegisteredFace Result ByteBuf GuiFontRasterError \face:
     let bg rgba8888_new %u8 cast 5 %u8 cast 15 %u8 cast 44 %u8 cast 255
     let style GuiFontRasterStyle 80 40 4 31 28 fg bg
     rasterize face "AあO" &style
+
+fn sample_columns %fn &GuiFontRegisteredFace fn &GuiFontRasterStyle Result ByteBuf GuiFontRasterError \face\style:
+    let run GuiFontRasterText "あい\nうえ" GuiWritingMode::VerticalRl
+    rasterize face run style
 ```
 
 `GuiFontRasterStyle` の寸法と座標には画素を用いる。原点は画像の左上である。
@@ -32,23 +37,69 @@ fn sample %fn &GuiFontRegisteredFace Result ByteBuf GuiFontRasterError \face:
 | フィールド | 指定する値 |
 | --- | --- |
 | `width`, `height` | 画像の幅と高さ。各 1～8192 |
-| `x`, `baseline` | 最初の文字の開始位置と基準線の高さ。各 −8192～8192。右向きと下向きを正とする |
+| `x`, `baseline` | 横書きの開始位置または縦書きの先頭列の左端と、先頭文字の基準線の y 座標。各 −8192～8192。右向きと下向きを正とする |
 | `em` | 1 em に対応する長さ。1～1024 |
 | `foreground`, `background` | 文字色と背景色。各成分は 0～255、色成分はアルファ乗算前の値 |
 
-書体の単位は [head の unitsPerEm](https://learn.microsoft.com/en-us/typography/opentype/spec/head) を用いる。[hmtx の送り幅](https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx) は書体の単位で積算する。各文字の配置時に端数を保持するため、文字数とともに丸め誤差が増えない。空の輪郭でも送り幅を加算し、空の文字列では背景だけを返す。
+### 組方向と字送り
+
+- `HorizontalLtr` は `str` を直接渡す場合と同じ横書きである。[hmtx の送り幅](https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx) を書体の単位で積算し、配置時に端数を保持する。改行時は行頭に戻り、基準線を 1 em 下げる。
+- `VerticalRl` は幅 1 em の列に、各字の横送り幅の中央を合わせて上から下へ並べる。1 字ごとに 1 em 下へ進む。改行時は左へ 1 em 移動して最初の基準線に戻る。上の例は右の列に「あい」、左の列に「うえ」を描く。
+- `HorizontalRtl` と `VerticalLr` では `GuiFontRasterError::UnsupportedWritingMode` を返す。
+
+[`measure`](../../stdlib/alloc/gui/font/measure.nepl) は書体と `GuiFontRasterText` への参照、1 em の画素数を受け取り、組版領域の幅、高さ、上端から最初の基準線までの距離を返す。`measure` と `rasterize` は LF、CR、CRLF をそれぞれ 1 回の改行として扱う。連続する改行の間や、末尾の改行の後にできる空行、空列も数える。
+
+| 組方向 | 組版領域の幅 | 組版領域の高さ |
+| --- | --- | --- |
+| 横書き | 最長行の送り幅を画素単位に切り上げた値 | 行数 × 1 em |
+| 縦書き | 列数 × 1 em | 最長列の字数 × 1 em |
+
+字形の輪郭は組版領域から張り出すことがある。縦書きでは文字数と列数から寸法を計算し、字形の有無は描画時に検査する。
+
+縦書きでは「、」「。」、一部の括弧、「…」「‥」に [Unicode の縦組み用互換文字](https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt) の字形を優先する。書体にその対応がない場合は「、」「。」を右上に 0.5 em ずつ移し、対象の括弧とリーダーを時計回りに 90 度回す。長音符「ー」も時計回りに 90 度回す。英数字を含むその他の文字は正立させる。
+
+### 輪郭と画素
+
+1 em あたりの書体の単位数は [head の unitsPerEm](https://learn.microsoft.com/en-us/typography/opentype/spec/head) を用いる。空の輪郭でも字を送り、空の文字列では背景だけを返す。
 
 文字ごとに `cmap` で字形を選び、[glyf の単純グリフ](https://learn.microsoft.com/en-us/typography/opentype/spec/glyf) の座標を順に読む。隣接する制御点の中点を補い、2 次ベジェ曲線をパラメータの等間隔な 8 区間に分ける。座標は各画素の 4 分の 1 を書体の単位数に対応付けた整数で表し、分割点の端数は 0 に向けて切り捨てる。
 
 各軸の 1/4 と 3/4 の位置に標本点を取る。F5be の偶奇規則に従い、標本点から右に延ばした半直線と辺の交差数が奇数なら字形の内側と判定する。辺の y 座標の範囲は下限を含み上限を除く。文字が重なるときは内側にある標本点の和集合を取る。画素ごとに 4 点中の被覆点数を求め、`gui_rgba8888_source_over_alpha_mask` で文字色と背景色を合成する。作業用の標本配列は 1 画素あたり 4 バイトであり、合成時に同じ領域を出力画像に使う。
 
-この関数の対象は [`cmap` の形式 4](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap) で直接選べる基本多言語面の単純グリフである。昇順の `endCode` を二分探索し、入力の符号位置以上の終端を持つ最初の区間を調べる。基本多言語面の外にある符号位置は `UnsupportedCmapEncoding`、対応先のない文字は `MissingGlyphMapping` として扱う。複合グリフ、字形の置換や位置調整、カーニング、ヒンティング、縦書き、改行処理には未対応である。未登録の文字や未対応の字形に到達すると `GuiFontRasterError::Font` が SFNT の原因とバイト位置を返す。画像外の部分は切り取る。画像外にある文字にも同じ字形検査を適用する。
+対象は [`cmap` の形式 4](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap) で選べる基本多言語面の単純グリフである。基本多言語面の外にある符号位置は `UnsupportedCmapEncoding`、対応先のない文字は `MissingGlyphMapping` として扱う。`GuiFontRasterError::Font` は SFNT の原因と書体データ中のバイト位置を保持する。`rasterize` は画像外の部分を切り取り、画像外の文字にも同じ字形検査を適用する。
+
+改行を除き、Unicode の符号位置ごとに 1 字を割り当てる。複合グリフ、GSUB・GPOS、`vmtx` による縦方向の字送り、カーニング、ヒンティング、結合文字の一体配置、縦中横、自動折り返しは未対応である。
 
 ### ホストの有無による画素の比較
 
-`node nodesrc/test_gui_font_pixels.js` は同梱の `HackGenConsoleNF-Regular.ttf` を、外部関数を持たない Wasm、Web のフォント取得 API、ネイティブのフォント取得 API の 3 経路で登録する。両ホストの呼び出しは Node.js 上で模擬する。文字列は「AあO」、空白を挟んだ「A O」、画像の左端と上端で切り取った「AあO」、空文字列を使う。各 12,800 バイトの出力と Web のフレームへ転送した全バイトを照合する。
+[画素の比較試験](../../nodesrc/test_gui_font_pixels.js)は同梱の `HackGenConsoleNF-Regular.ttf` を、外部関数を持たない Wasm、Web のフォント取得 API、ネイティブのフォント取得 API の 3 経路で登録する。両ホストの呼び出しは Node.js 上で模擬する。横書きと縦書きの各入力について、80 × 40 画素の出力と Web のフレームへ転送した全バイトを照合する。
 
-各画像の参照値は、[fontTools](https://fonttools.readthedocs.io/en/latest/ttLib/) で読み出した輪郭と各標本点の交差を直接数えて求めた。検査では参照画像の SHA-256 も照合する。範囲外の寸法、文字の対応付けの欠落、複合グリフ、照合値の不一致、ホストの読み出し失敗では画像を公開しないことを確認する。
+横書きの既存画像では [fontTools](https://fonttools.readthedocs.io/en/latest/ttLib/) から得た輪郭に基づく参照画像の SHA-256 を照合する。複数行の横書きや縦書きでは字形と位置を個別に指定し、JavaScript で各標本点から辺との交差を数えて期待画素を求める。単文字、英数字と和文の 2 行と 2 列、改行の種類、空行、空列、空白、句読点、括弧、長音符を検査する。未対応方向、寸法の範囲外、未登録の文字、複合グリフ、照合値の不一致、ホストの読み出し失敗では画像の公開を拒否する。
+
+U+0020 と U+3000 には書体の送り幅を適用する。空白に識別用の輪郭を持つ書体でも、横書きと縦書きの両方で空白の画素は描画しない。
+
+2026 年 12 月 29 日の検査では、複数行の寸法と描画、エラー時の動作を含む 101 件が通過した。画像が得られる 26 入力について、外部関数を持たない Wasm とNode.js で模擬した Web およびネイティブの出力を比較し、計 665,600 バイトが一致した。
+
+## Web プレビューのベクターフォント描画
+
+[`text`](../../stdlib/platforms/gui/web/stdout_protocol.nepl) は末尾の引数が `str` なら本文をそのまま、`i32` なら十進表記を出力する。組方向を省くと `HorizontalLtr` になる。`VerticalRl` を指定すると縦書きになる。改行を含む文字列も 1 回の呼び出しで渡せる。文字サイズが 0 以下なら `GuiError::InvalidGeometry`、未対応の組方向なら `GuiError::Unsupported` を返す。
+
+```neplg2
+#target std
+#import "core/gui" as *
+#import "core/result" as *
+#import "platforms/gui/web" as *
+
+fn count_label %impure fn GuiPoint impure fn Rgba8888 Result unit GuiError \origin\color:
+    text origin 16 GuiWebTextAlign::Left color 42
+
+fn vertical_label %impure fn GuiPoint impure fn Rgba8888 Result unit GuiError \origin\color:
+    text origin 16 GuiWritingMode::VerticalRl GuiWebTextAlign::Left color "春夏\n秋冬"
+```
+
+横書きでは原点の y が先頭行の上端、縦書きでは原点の x が先頭列の左端になる。`GuiWebTextAlign` の `Left`、`Center`、`Right` は、文字が進む方向に沿って組版領域の先頭、中央、末尾を原点に合わせる。縦書きでは上端、中央、下端に対応する。基準線の位置は書体の寸法から求める。
+
+プレビューは [`font-preview.wasm` の NEPL 実装](../../web/gui/font-preview.nepl) で `fonts/HackGenConsoleNF-Regular.ttf` の輪郭を描画する。指定色と不透明度を用いて他の図形と命令順に合成する。書体の取得、字形の選択、描画、転送の失敗はエラーとして通知し、ビットマップフォントによる代替描画は行わない。F5nl は書体データの配置と描画命令の転送を確認した時点の記録である。
 
 ## Zenn 方針との対応
 
@@ -7362,7 +7413,7 @@ F5nj の Web compositor host import actual implementation は、Web worker 内�
 
 F5nk の partial dirty slot preservation/copy は、Web surface record が committed snapshot を正式な baseline authority として保持する。full publish は write slot 全体を committed snapshot へ copy し、partial begin は committed snapshot が存在する場合だけ新しい write slot へ copy してから dirty row range の RLE run を書く。baseline が無い partial begin と raw rect publish は `InvalidCommand` 相当へ fail-closed にし、published slot を presenter API で読み返して baseline にしない。partial end は metadata row range を absolute row range として検証し、全 batch / tile の完了後だけ dirty rect publish を行う。snapshot 候補は publish 前に作り、publish 成功後だけ committed snapshot と frame state を確定するため、allocation failure や publish failure は retry 可能な active frame を残す。
 
-F5nl の Web Playground font drawing readiness boundary は、現時点で engine-driven text presentation が未達であることを contract として明示する。Web は `fonts/HackGenConsoleNF-Regular.ttf` を VFS に mount し、alloc/gui/font は glyph mask、fill / stroke / shadow composition、render2d dirty owner、compositor tile RLE host import へ到達する部品を持つ。しかし Web Playground examples の text label はまだ legacy stdout text transport を使い、formal font resource provider / registry、text shaping / layout、glyph run から render2d surface への public text API、engine output を Web compositor / video memory surface へ渡す presentation path は接続されていない。この boundary は browser `FontFace`、Canvas `fillText`、HostTextMeasurer、固定 cell fallback、legacy stdout text を formal font renderer の成功 evidence とみなさない。
+F5nl の Web Playground font drawing readiness boundary は、`fonts/HackGenConsoleNF-Regular.ttf` を VFS に配置した時点の記録である。当時の例では標準出力に文字列の描画命令を送る段階までを確認した。その後、[Web プレビューのベクターフォント描画](#web-プレビューのベクターフォント描画)で、書体の取得、登録、組版、輪郭の描画、画素の転送を接続した。汎用の字形置換や文字の整形、描画結果を共通のコンポジタに直接渡す処理は別の課題である。
 
 F5nn の Web font resource bytes provider boundary は、`GuiFontResourceRequest` から Web VFS の mounted binary payload へ進む最初の formal provider 経路である。`std/gui/font_resource` は `GuiFontResourceBytes` owner と typed provider errors を持ち、success owner は request、source、byte length、actual `GuiResourceHash`、decode policy、owned `ByteBuf` を保持する。Web platform module は `nepl_gui_web.font_resource_byte_len` / `font_resource_read_bytes` を使い、canonical path を UTF-8 bytes として host に渡し、host は exact canonical lookup だけで `/fonts/...` internal path を導出する。`expected_hash` がある場合は ByteBuf 上で FNV-1a 32-bit bit pattern を計算して照合し、mismatch では bytes owner を解放して `HashMismatch` を返す。
 
@@ -8333,7 +8384,7 @@ F5cn は `GuiSurfacePresentCommand` を拡張しない。`PresentPixelFrame` や
 
 ### Writing mode
 
-横書き、右横書き、縦書きを同じ text layout model で扱う。
+組方向には次の 4 種類がある。現在の `measure` と `rasterize` は `HorizontalLtr` と `VerticalRl` を扱う。
 
 ```text
 GuiWritingMode:
@@ -8343,7 +8394,7 @@ GuiWritingMode:
     VerticalLr
 ```
 
-`HorizontalRtl` は Arabic/Hebrew などの右横書きだけでなく、将来の bidi layout と同じ direction contract へ接続する。縦書きでは glyph orientation、advance、ruby placement、line progression が metrics に反映される。
+今後の対象には右から左への横書き、双方向の文字列、左から右へ列を進める縦書き、ルビの配置がある。
 
 ### Metrics
 
@@ -8530,11 +8581,11 @@ GuiFontErrorKind:
 
 ## Current implementation
 
-現在の stdlib には fixed-cell `MockTextMeasurer` と `HostTextMeasurer` wrapper がある。これは layout test、terminal text-grid、legacy smoke 用の deterministic utility であり、本格 font renderer ではない。
+`MockTextMeasurer` と `HostTextMeasurer` は、固定幅での試験や端末の文字格子に用いる。Web プレビューの文字列の寸法は [`alloc/gui/font/measure`](../../stdlib/alloc/gui/font/measure.nepl) で求める。
 
 Formal font renderer は `core/gui/font` と `std/gui/font_resource` を通る。F1/F2 以降の font renderer 実装は `MockTextMeasurer`、`host_text_measurer`、`host_text_measurer_fixed` を fallback として import または呼び出してはならない。Fixed-cell 測定を使う場合は test utility または terminal backend として明示する。
 
-次の実装 slice では、まず `core/gui/font` と `core/gui/render_style` に no_alloc contract を追加し、`std/gui/font_resource` に resource request boundary を追加する。TTF parsing や outline rasterization はこの slice では行わない。
+F1 と F2 では書体や描画条件を表す型と書体データの取得方法を定めた。現在の [`alloc/gui/font/raster`](../../stdlib/alloc/gui/font/raster.nepl) は登録済みの書体を借用し、単純グリフの輪郭から画素を生成する。
 
 ## 非 goal
 

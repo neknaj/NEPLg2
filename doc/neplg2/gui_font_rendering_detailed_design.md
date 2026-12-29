@@ -2,6 +2,42 @@
 
 作成日: 2026-06-13
 
+## Web プレビューのベクターフォント描画
+
+2026 年 12 月 29 日時点の Web プレビューは、`text` 命令の本文を [`font-preview.wasm`](../../web/gui/font-preview.nepl) に渡し、NEPL で生成した字形の被覆率を使って文字を描く。F5nl は書体の配置と命令の転送を確認した当時の記録である。
+
+### 要求の作成と書体の登録
+
+1. [標準出力の復号](../../web/src/gui-preview/stdout-protocol.ts)で本文、組方向、原点、文字サイズ、配置、色を取り出す。改行を含まない本文には `NEPLG2_GUI_TEXT_RUN` または `NEPLG2_GUI_VERTICAL_TEXT_RUN` を使う。CR か LF を含む場合は `NEPLG2_GUI_TEXT_LINES` または `NEPLG2_GUI_VERTICAL_TEXT_LINES` を使う。
+2. [描画命令の準備](../../web/src/gui-preview/bitmap-rasterizer.ts)で原点と文字サイズを描画先の画素単位に変換する。[書体ごとのキャッシュ](../../web/src/gui-font/raster.ts)のキーは本文、1 em の画素数、組方向、描画先の幅と高さ、原点、配置である。色だけが異なる文字列は同じ被覆率を使う。未登録の要求を重複なくまとめて Wasm に渡す。
+3. [`guiFontResourceImports`](../../web/src/gui-font/host.ts) は実行用 Worker とプレビューの両方で書体の長さとバイト列を供給する。プレビューは VFS に登録した `fonts/HackGenConsoleNF-Regular.ttf` を使う。Wasm は要求が 1 件以上あるときだけ書体を 1 回取得し、登録した書体を全要求の処理が終わるまで保持する。
+
+### 複数行の転送と復元
+
+[`text` の送信処理](../../stdlib/platforms/gui/web/stdout_protocol.nepl)は、本文の LF の個数に 1 を加えた値を `TextBody::Lines` に保持し、命令行の末尾に出力する。受信側は続く指定行数をすべて本文として読み、LF でつなぐ。CR、前後の空白、空行、命令名と同じ文字列もそのまま保持する。行数が正の i32 の範囲を外れる場合や、本文が揃う前に標準出力が終わる場合はフレームを破棄する。
+
+[`next_layout_char`](../../stdlib/alloc/gui/font/raster.nepl) は元の UTF-8 文字列で次に読むバイト位置を保持し、CR、LF、CRLF をいずれも 1 回の改行として返す。`measure` と `rasterize` はこの処理を共有する。転送時に数えた行数と、組版での行数は CR 単独の改行があると異なる。
+
+### 組版領域と字形の位置
+
+[`measure`](../../stdlib/alloc/gui/font/measure.nepl) は `hhea` の ascent と descent の中点を 1 em の枠の中央に合わせ、上端から基準線までの距離を整数画素に丸める。横書きは最長行の幅、縦書きは最長列の高さから、組版領域の先頭、中央、末尾を指定位置に合わせるための移動量を決める。改行時は横書きなら下へ、縦書きなら左へ 1 em 進み、次の行または列の先頭に戻る。配置には i64 を使い、上下左右に 0.5 em を切り上げた余白を加えてから描画先の範囲で切り取る。
+
+[`rasterize`](../../stdlib/alloc/gui/font/raster.nepl) は 1 画素を `4 × unitsPerEm` とする整数座標で輪郭を走査する。横書きは `hmtx` の送り幅を積算する。縦書きでは、横送り幅の中央が列の中央に重なるように字形を移す。縦組み用の字形がある約物は `cmap` から選ぶ。長音符の回転では、横送り幅の中央と `hhea` の上下の中点を中心に、両端と制御点を時計回りに 90 度回す。組方向にかかわらず、同じ交差判定と 1 画素 4 点の標本を用いる。
+
+描画器はマスクを初期化し、確保したバイト数を各処理に渡す。読み書きのたびに位置が 0 以上でバイト数未満であることを検査する。画素への変換時に残りが 4 バイト未満なら、その画素に触れず `GuiFontRasterError::Storage` を返す。失敗したときは作業領域を解放する。
+
+### 画素の転送と合成
+
+[Web 用の転送処理](../../stdlib/platforms/gui/web/preview_text.nepl)は `preview_text_info` で描画条件、`preview_text_byte` で UTF-8 の本文を受け取る。NEPL は透明な背景に白で描いた RGBA8888 の画像を `preview_text_present` に同期転送する。引数は要求番号、画像の先頭アドレス、幅、高さ、左端、上端の順である。空文字列や画面外の要求には、要求番号以外の引数をすべて 0 にして応答する。
+
+ホストは要求順、画面内の矩形、Wasm の現在のメモリ範囲を検査し、アルファ成分だけを複製する。NEPL は転送の成否にかかわらず `ByteBuf` を解放する。すべての応答が揃うと、ホストは元の命令順で被覆率に指定色の不透明度を掛け、図形と同じ画素バッファに合成する。[Canvas への転送](../../web/src/gui-preview/canvas-renderer.ts)は合成の完了後に行う。
+
+書体の取得、登録、描画、転送に失敗した場合は処理を打ち切り、そのフレームを公開しない。Canvas の `fillText` やビットマップフォントには切り替えない。書体の取得と画素の転送には入出力の effect があり、`measure` と `rasterize` はホスト関数を呼ばない。
+
+### 標準ライブラリの画素比較
+
+[画素試験](../../nodesrc/test_gui_font_pixels.js)では横書きと縦書きの組版領域、CR・LF・CRLF、途中と末尾の空行、画面端での切り取り、未対応方向を含む 101 件が通過した。外部関数を持たない Wasm の出力と、Node.js で模擬した Web とネイティブの出力を照合し、26 入力 × 80 × 40 画素 × 4 バイト × 2 経路の計 665,600 バイトが一致した。[Chrome の検査](../../web/test_playground.cts)では、背景色と文字色を合成した画像を画素単位で比較し、横書きの行順と縦書きの列順を確認した。
+
 ## F5el real loop driver checkpoint
 
 2026-06-18 の F5el では、std layer row tile RLE present host span operation presenter executor session turn virtual scheduler real loop driver boundary を追加する。`RealLoopDriverPolicy` は F5ef loop policy だけを保持し、F5ek step policy、scheduler policy、timer policy、backend executor、clock、queue を重複保持しない。`start` は F5ef `loop_step` と F5eg `loop_action_from_result` を 1 回ずつ呼び、`after_step` は F5ek result を `StateReady` / `YieldPending` / `Completed` として match する。`StateReady` は `loop_resume` へ戻し、`remaining_count == 0` は budget-yield semantics に従って yield action へ進め、error / completion / `CompleteAck` / fallback / silent no-op へ変換しない。
@@ -9102,9 +9138,9 @@ Partial descriptors use absolute metadata rows. `metadata_row_start`, `metadata_
 
 ## Web Playground font drawing readiness
 
-F5nl records the readiness gate for Web Playground engine-driven text drawing. The Web runtime already mounts `fonts/HackGenConsoleNF-Regular.ttf` into VFS before Wasm execution, and the font/render2d/compositor layers already contain glyph mask owners, fill / stroke / shadow composition boundaries, software surface drain, dirty owner bridges, and Web compositor tile RLE host imports. These are necessary pieces, but they are not sufficient evidence that the playground can draw text through the font engine.
+F5nl の時点では `fonts/HackGenConsoleNF-Regular.ttf` の VFS への配置、文字描画命令の転送、字形のマスクと合成処理を個別に確認した。命令からプレビューの画素までの接続は当時の検査対象に含まれていなかった。
 
-The readiness gate remains closed until a Web run can load font bytes through the formal provider / registry, shape text into glyph runs, rasterize those glyphs through the alloc/gui/font owners, drain them into a render2d surface, and present that surface through the formal compositor or video memory path. Existing `gui_web_stdout_text_i32` examples, browser CSS fonts, Canvas `fillText`, `FontFace`, `HostTextMeasurer`, and fixed-cell mock measurement are compatibility or IDE UI paths only. They must not be counted as formal font renderer presentation.
+現在の [Web プレビューのベクターフォント描画](#web-プレビューのベクターフォント描画)では、単純グリフの画素を専用の Wasm から受け取る。汎用の文字整形と、共通コンポジタやビデオメモリを直接使う表示経路の検証は別に扱う。
 
 ## std font resource canonical path validation
 

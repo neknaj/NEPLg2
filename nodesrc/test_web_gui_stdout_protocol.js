@@ -42,6 +42,7 @@ async function runWebGuiStdoutProtocolRegression() {
     assert.equal(events[1].frame.commands[1].pixels.length, 2);
     assert.equal(events[1].frame.commands[2].kind, "text-run");
     assert.equal(events[1].frame.commands[2].text, "Count 1");
+    assert.equal(events[1].frame.commands[2].writingMode, "horizontal-tb");
     assert.equal(events[1].frame.inputTargets[0].kind, "action-rect");
     assert.equal(events[1].frame.inputTargets[0].actionId, 9);
     assert.equal(events[2].kind, "text");
@@ -114,6 +115,86 @@ async function runWebGuiStdoutProtocolRegression() {
     assert.equal(events[0].kind, "error");
     assert.equal(events[0].error.kind, "invalid-frame-state");
 
+    const frame = "NEPLG2_GUI_FRAME_BEGIN 1 80 100 書字方向\n";
+    const mixed = frame
+        + "NEPLG2_GUI_TEXT_RUN 1 2 12 left 1 2 3 255 vertical-rl  本文 \r\n"
+        + "NEPLG2_GUI_VERTICAL_TEXT_RUN 70 5 16 right 3 2 1 128  春　夏  秋 冬 \n"
+        + "NEPLG2_GUI_FRAME_END\n";
+    for (let i = 0; i <= mixed.length; i++) {
+        parser.reset();
+        const result = [...parser.pushText(mixed.slice(0, i)), ...parser.pushText(mixed.slice(i)), ...parser.flush()];
+        assert.equal(result.length, 1);
+        assert.equal(result[0].kind, "frame");
+        const [horizontal, vertical] = result[0].frame.commands;
+        assert.equal(horizontal.writingMode, "horizontal-tb");
+        assert.equal(horizontal.text, "vertical-rl  本文 ");
+        assert.deepEqual(vertical, {
+            kind: "text-run", writingMode: "vertical-rl", text: " 春　夏  秋 冬 ",
+            origin: { x: 70, y: 5 }, size: 16, align: "right",
+            color: { kind: "rgba8888", red: 3, green: 2, blue: 1, alpha: 128 },
+        });
+    }
+
+    for (const [command, field] of [
+        ["NEPLG2_GUI_TEXT_RUN_RTL 1 2 12 left 1 2 3 255 A", "command"],
+        ["NEPLG2_GUI_VERTICAL_TEXT_RUN 1 2 12 vertical-rl 1 2 3 255 A", "align"],
+        ["NEPLG2_GUI_VERTICAL_TEXT_RUN 1 2 12 left 1 2 3 255", "text"],
+    ]) {
+        parser.reset();
+        const [invalid, end] = parser.pushText(frame + command + "\nNEPLG2_GUI_FRAME_END\n");
+        assert.equal(invalid.error.kind, "invalid-text-run");
+        assert.equal(invalid.error.path, "$." + field);
+        assert.equal(end.error.kind, "invalid-frame-state");
+    }
+
+    const verticalLines = "NEPLG2_GUI_VERTICAL_TEXT_LINES 70 5 16 right 255 255 255 255 ";
+    const horizontalLines = "NEPLG2_GUI_TEXT_LINES 10 6 12 left 255 255 255 255 ";
+    const inline = "NEPLG2_GUI_TEXT_RUN 10 6 12 left 255 255 255 255 ";
+    const multiline = "  甲\\n乙\r\nNEPLG2_GUI_FRAME_END\n\n末尾　 \n";
+    const payload = frame
+        + verticalLines + "5\n" + multiline + "\n"
+        + horizontalLines + "1\n先頭\r末尾\r\n"
+        + inline + "\n"
+        + inline + " \\n  \n"
+        + "NEPLG2_GUI_FRAME_END\n";
+    const bytes = new TextEncoder().encode(payload);
+    for (let i = 0; i <= bytes.length; i++) {
+        parser.reset();
+        const decoder = new TextDecoder("utf-8", { fatal: true });
+        const result = [
+            ...parser.pushText(decoder.decode(bytes.subarray(0, i), { stream: true })),
+            ...parser.pushText(decoder.decode(bytes.subarray(i))),
+            ...parser.flush(),
+        ];
+        assert.equal(result.length, 1);
+        assert.equal(result[0].kind, "frame");
+        assert.deepEqual(result[0].frame.commands.map(c => [c.writingMode, c.text]), [
+            ["vertical-rl", multiline],
+            ["horizontal-tb", "先頭\r末尾\r"],
+            ["horizontal-tb", ""],
+            ["horizontal-tb", " \\n  "],
+        ]);
+    }
+    for (const count of ["", "0", "-1", "1.0", "1e2", "2 added", "2147483648"]) {
+        parser.reset();
+        const [invalid] = parser.pushText(frame + horizontalLines + count + "\n");
+        assert.equal(invalid.error.kind, "invalid-text-run");
+        assert.equal(invalid.error.path, "$.lineCount");
+    }
+    for (const partial of ["1\n", "1\n末尾", "2\n先頭\n", "2\n先頭\nNEPLG2_GUI_FRAME_END", "2147483647\n一行\n"]) {
+        parser.reset();
+        assert.deepEqual(parser.pushText(frame + verticalLines + partial), []);
+        const [invalid] = parser.flush();
+        assert.equal(invalid.error.kind, "invalid-text-run");
+        assert.equal(invalid.error.path, "$.text");
+        assert.deepEqual(parser.pushText("ok\n"), [{ kind: "text", text: "ok\n" }]);
+    }
+    parser.reset();
+    assert.deepEqual(parser.pushText(frame + verticalLines + "2\n途中\n"), []);
+    parser.reset();
+    const [fresh] = parser.pushText(frame + horizontalLines + "1\n\nNEPLG2_GUI_FRAME_END\n");
+    assert.equal(fresh.frame.commands[0].text, "");
+
     const protocolSource = readRepoFile("web", "src", "gui-preview", "stdout-protocol.ts");
     const shellSource = readRepoFile("web", "src", "terminal", "shell.ts");
     const panelSource = readRepoFile("web", "src", "gui-preview", "panel.ts");
@@ -147,6 +228,8 @@ async function runWebGuiStdoutProtocolRegression() {
         ok: true,
         checks: [
             "NEPL stdout GUI protocol decodes chunked frame output into typed command frames",
+            "横書きと縦書きの書字方向、本文の空白、不正な命令の拒否",
+            "複数行の改行、空行、命令と同じ本文、途中で終わる入力の検出",
             "NEPL stdout GUI protocol decodes rgba row payloads as typed raster commands",
             "NEPL stdout GUI protocol decodes action hit targets without drawing simulation",
             "NEPL stdout GUI protocol decodes session state and animation timer events",

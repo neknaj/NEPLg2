@@ -213,6 +213,13 @@ function decodeGuiWebHostTextRun(command: UnknownRecord, context: DecodeContext)
     if (align.kind === 'err') {
         return align;
     }
+    const mode = Object.prototype.hasOwnProperty.call(command, 'writingMode')
+        ? command.writingMode
+        : 'horizontal-tb';
+    if (mode !== 'horizontal-tb' && mode !== 'vertical-rl') {
+        return err('invalid-text', child(context, 'writingMode'), 'horizontal-tb or vertical-rl',
+            typeof mode === 'string' ? mode : actualType(mode));
+    }
     return {
         kind: 'ok',
         value: {
@@ -222,6 +229,7 @@ function decodeGuiWebHostTextRun(command: UnknownRecord, context: DecodeContext)
             color: color.value,
             size: size.value,
             align: align.value,
+            writingMode: mode,
         },
     };
 }

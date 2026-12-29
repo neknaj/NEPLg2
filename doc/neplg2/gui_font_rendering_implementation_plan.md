@@ -2,6 +2,28 @@
 
 作成日: 2026-06-13
 
+## Web プレビューのベクターフォント描画
+
+### 2026 年 12 月 29 日時点の実装範囲
+
+- [標準ライブラリの描画器](../../stdlib/alloc/gui/font/raster.nepl)は、登録済みの書体から単純グリフを選び、横書きと縦書きの輪郭を同じ処理で画素に変換する。[寸法の計算](../../stdlib/alloc/gui/font/measure.nepl)と描画に同じ `GuiFontRasterText` を渡す。
+- [`text` 命令](../../stdlib/platforms/gui/web/stdout_protocol.nepl)は文字列と整数を受け取る。組方向の省略時は左から右への横書きとし、`VerticalRl` では上から下への縦書きとする。複数行の本文は行数とともに転送し、寸法の計算と描画で同じ改行処理を使う。
+- [`font-preview.wasm`](../../web/gui/font-preview.nepl) は同梱書体の取得と登録、配置、描画、画素の転送を担当する。Web 側は受け取った被覆率に指定色を適用し、図形と文字を命令順に合成する。F5nl 当時の検査は書体の配置と命令の転送までを対象としていた。
+
+### 検査の範囲と完了条件
+
+| 検査 | 判定の根拠 |
+| --- | --- |
+| [標準ライブラリの画素比較](../../nodesrc/test_gui_font_pixels.js) | 101 件が通過した。外部関数を持たない Wasm を基準に、Node.js で模擬した Web とネイティブの各出力について、26 入力 × 12,800 バイト × 2 経路の計 665,600 バイトが一致した。 |
+| [`nodesrc/test_web_gui_font_rendering_contract.js`](../../nodesrc/test_web_gui_font_rendering_contract.js) | `text` の受理、書体の取得、Wasm との画素転送、指定色の合成をソースと照合する。文字の描画にブラウザのフォントや固定ビットマップを使う経路があれば失敗とする。 |
+| [Chrome の表示検査](../../web/test_playground.cts) | 配布用 Wasm と同梱書体で、横書きの合成色と複数行の位置、縦書きの改列を確認した。[案内状の例](../../examples/gui_vertical_text.nepl)で全角空白と整数の配置を確認した。未登録の字形を含む場合は原因を通知し、直前のフレームの全画素を保持した。 |
+
+画素比較では横書きの既存画像に加え、横書きと縦書きの複数行、和文と英数字、CR・LF・CRLF、空行、空列、末尾の改行、空白、句読点、括弧、長音符、未対応方向を検査した。各行の長さが異なる場合の組版領域の寸法も照合した。実ブラウザでの表示は独立した検査として扱う。
+
+### 今後の対象
+
+複合グリフ、GSUB・GPOS、縦方向の送り幅、結合文字の一体配置、縦中横、右から左への横書き、左から右へ列を進める縦書き、自動折り返しを扱う。共通コンポジタに直接渡す表示経路は Web プレビューと分けて検証する。
+
 ## Phase F5el: std layer row tile RLE present host span operation presenter executor session turn virtual scheduler real loop driver boundary
 
 2026-06-18 の F5el では、F5ek result を F5ef / F5eg へ接続する real loop driver boundary を追加する。`RealLoopDriverPolicy` は F5ef loop policy だけを保持し、F5ek step policy、scheduler policy、timer policy、backend executor、clock、queue を重複保持しない。`start` は F5ef `loop_step` と F5eg `loop_action_from_result` を 1 回ずつ呼び、`after_step` は F5ek result を `StateReady` / `YieldPending` / `Completed` として match する。`StateReady` は `loop_resume` へ戻し、`remaining_count == 0` は budget-yield semantics に従って yield action へ進め、error / completion / `CompleteAck` / fallback / silent no-op へ変換しない。
@@ -5965,22 +5987,9 @@ plan review:
 
 ## Phase F5nl: Web Playground font drawing readiness boundary
 
-目的:
+F5nl では、書体を VFS に配置し、標準出力で文字描画命令を転送できることを確認した。当時は字形マスクの生成や輪郭の合成を個別に検査していた。プレビューの最終画素までを検査するには、書体の取得、登録、組版、描画、表示を接続する必要があった。
 
-- Web Playground で font rendering engine による text drawing がまだ未接続であることを、resource mount や glyph mask 部品の存在と混同しない contract として固定する。
-- Web VFS font mount、alloc/gui/font の glyph mask / render2d / compositor 部品、legacy stdout text examples、formal provider / registry / layout / presentation path の接続状態を分けて記述する。
-- browser `FontFace`、Canvas `fillText`、HostTextMeasurer、fixed-cell mock、legacy stdout text transport を engine-driven text presentation の成功 evidence として扱わない。
-
-変更:
-
-- `stdlib/alloc/gui/font.nepl` の facade comment を現行実装に合わせ、SFNT parser だけでなく glyph mask / stroke / shadow / render2d bridge 境界が公開済みであることと、font provider / registry / text layout / Web presentation が未接続であることを明示する。
-- `doc/neplg2/gui_font_rendering_spec.md` と `gui_font_rendering_detailed_design.md` に Web Playground font drawing readiness gate を追加する。
-- `nodesrc/test_web_gui_font_rendering_contract.js` に readiness gate と legacy stdout text 非到達の source policy を追加する。
-
-完了条件:
-
-- source policy が Web font mount と formal font drawing readiness を分けて検査する。
-- focused contract、documentation contract、`trunk build`、playground editor JSON が通る。
+当時の完了条件は、書体の配置と画素の生成を `nodesrc/test_web_gui_font_rendering_contract.js` で区別し、文書の検査、`trunk build`、プレイグラウンドのエディタ検査結果を確認することだった。その後の接続と画素の比較は [Web プレビューのベクターフォント描画](#web-プレビューのベクターフォント描画) に記す。
 
 ## Phase F5nm: std font resource canonical path validation
 
@@ -10979,7 +10988,7 @@ git diff --check
 
 目的:
 
-- glyph outline / mask、GSUB/GPOS、縦書き、ruby、math inline bridge を段階的に実装する。
+- 字形の輪郭とマスク、縦書き、GSUB・GPOS、ルビ、行内数式との連携を段階的に実装する。単純グリフの描画と縦書きの対応範囲は [Web プレビューのベクターフォント描画](#web-プレビューのベクターフォント描画) に記す。
 
 注意:
 

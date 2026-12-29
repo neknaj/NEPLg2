@@ -7,7 +7,7 @@
 //:
 //: ### [契約/けいやく]
 //: - frame は `gui_web_stdout_frame_begin` で開始し、`gui_web_stdout_frame_end` で完了します。
-//: - frame 内では `gui_web_stdout_fill_rect`、`gui_web_stdout_rgba_row_*`、`gui_web_stdout_text_run` を使って command を streaming します。
+//: - frame 内では `gui_web_stdout_fill_rect`、`gui_web_stdout_rgba_row_*`、`text` を使って command を streaming します。
 //: - button などの入力領域は `gui_web_stdout_action_rect` で drawing command とは別の hit target として出力します。
 //: - animation timer は `gui_web_stdout_animation_timer` で window id と timer id を明示して要求します。
 //: - 色は `Rgba8888` の channel を 0..255 の整数として出力します。
@@ -23,17 +23,9 @@
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/result" as *
-#import "core/traits/copy" as *
+#import "core/str" as { byte_at_or, len }
 #import "std/stdio/print" as *
-
-//: GuiWebTextAlign: stdout protocol の text alignment を[表/あらわ]す enum
-//:
-//: [目的/もくてき]:
-//: - text alignment を raw string ではなく enum として[受/う]け、`left` / `center` / `right` 以外を API 境界で[作/つく]れないようにします。
-pub enum GuiWebTextAlign:
-    Left
-    Center
-    Right
+pub #import "./text_align" as @merge
 
 //: GuiWebButtonConfig: legacy stdout transport で button command を[出力/しゅつりょく]するための typed config
 //:
@@ -54,14 +46,6 @@ pub struct GuiWebButtonConfig:
     text_color %Rgba8888
     text_size %i32
     label_y_offset %i32
-
-impl Clone for GuiWebTextAlign:
-    fn clone %fn &GuiWebTextAlign GuiWebTextAlign \align:
-        *align
-
-impl Copy for GuiWebTextAlign:
-    fn copy_mark %fn GuiWebTextAlign GuiWebTextAlign \align:
-        align
 
 //: gui_web_text_align_label: alignment enum を protocol field に[変換/へんかん]する
 pub fn gui_web_text_align_label %fn GuiWebTextAlign str \align:
@@ -108,11 +92,8 @@ pub fn gui_web_button_config_text_size %fn &GuiWebButtonConfig i32 \config:
 pub fn gui_web_button_config_label_y_offset %fn &GuiWebButtonConfig i32 \config:
     *field::get_ref config "label_y_offset"
 
-//: gui_web_stdout_print_u8: u8 channel を 10 進整数として stdout に出力する
-//:
-//: [目的/もくてき]:
-//: - GUI color channel は `u8` だが、line protocol は ASCII integer field を使うため、境界で明示的に変換します。
-fn gui_web_stdout_print_u8 %impure fn u8 unit \value:
+//: 色の各成分を標準出力に十進整数として書き込む。
+fn print_channel %impure fn u8 unit \value:
     let shown %i32 cast value
     print shown
 
@@ -202,13 +183,13 @@ pub fn gui_web_stdout_fill_rect %impure fn GuiRect impure fn Rgba8888 Result uni
             print " ";
             print rect_height;
             print " ";
-            gui_web_stdout_print_u8 red;
+            print_channel red;
             print " ";
-            gui_web_stdout_print_u8 green;
+            print_channel green;
             print " ";
-            gui_web_stdout_print_u8 blue;
+            print_channel blue;
             print " ";
-            gui_web_stdout_print_u8 alpha;
+            print_channel alpha;
             print "\n";
             Result::Ok unit
 
@@ -253,13 +234,13 @@ pub fn gui_web_stdout_rgba_row_pixel %impure fn Rgba8888 Result unit GuiError \c
     let blue %u8 b &color
     let alpha %u8 a &color
     print " ";
-    gui_web_stdout_print_u8 red;
+    print_channel red;
     print " ";
-    gui_web_stdout_print_u8 green;
+    print_channel green;
     print " ";
-    gui_web_stdout_print_u8 blue;
+    print_channel blue;
     print " ";
-    gui_web_stdout_print_u8 alpha;
+    print_channel alpha;
     Result::Ok unit
 
 //: gui_web_stdout_rgba_row_end: rgba8888 row payload command を改行で完了する
@@ -267,85 +248,115 @@ pub fn gui_web_stdout_rgba_row_end %impure fn void Result unit GuiError \void:
     print "\n";
     Result::Ok unit
 
-//: gui_web_stdout_text_run: text-run command を 1 行で出力する
-//:
-//: [契約/けいやく]:
-//: - align は `GuiWebTextAlign` enum で指定します。
-//: - size が 0 以下なら `GuiError::InvalidGeometry` を返します。
-//: - text に改行を含めると line protocol として壊れるため、正式 ABI へ移るまで caller 側で改行を避けます。
-pub fn gui_web_stdout_text_run %impure fn GuiPoint impure fn i32 impure fn GuiWebTextAlign impure fn Rgba8888 impure fn str Result unit GuiError \origin\size\align\color\text:
-    if:
-        le size 0
-        then:
-            Result::Err GuiError::InvalidGeometry
-        else:
-            let origin_x %i32 x &origin
-            let origin_y %i32 y &origin
-            let align_label %str gui_web_text_align_label align
-            let red %u8 r &color
-            let green %u8 g &color
-            let blue %u8 b &color
-            let alpha %u8 a &color
-            print "NEPLG2_GUI_TEXT_RUN ";
-            print origin_x;
-            print " ";
-            print origin_y;
-            print " ";
-            print size;
-            print " ";
-            print align_label;
-            print " ";
-            gui_web_stdout_print_u8 red;
-            print " ";
-            gui_web_stdout_print_u8 green;
-            print " ";
-            gui_web_stdout_print_u8 blue;
-            print " ";
-            gui_web_stdout_print_u8 alpha;
-            print " ";
-            println text;
-            Result::Ok unit
+//: 改行を含む本文は行数を命令に記し、次の行からそのまま送る。
+enum TextBody:
+    Inline
+    Lines %i32
 
-//: gui_web_stdout_text_i32: i32 value を text-run command の text として出力する
-//:
-//: [目的/もくてき]:
-//: - Counter example のように数値 model を描画する時、文字列 allocation helper に寄せず stdout streaming だけで text field を作ります。
-//:
-//: [契約/けいやく]:
-//: - align は `GuiWebTextAlign` enum で指定します。
-//: - size が 0 以下なら `GuiError::InvalidGeometry` を返します。
-pub fn gui_web_stdout_text_i32 %impure fn GuiPoint impure fn i32 impure fn GuiWebTextAlign impure fn Rgba8888 impure fn i32 Result unit GuiError \origin\size\align\color\value:
+//: LF の数に 1 を足すと末尾の空行も数えられる。CR は本文に残す。
+//: UTF-8 の継続バイトは CR と LF に一致しないため、バイト列を 1 回たどればよい。
+fn text_body %fn str TextBody \value:
+    let size len value
+    let mut index 0
+    let mut count 1
+    let mut has_cr false
+    while lt index size:
+        do:
+            match byte_at_or value index -1:
+                10: set count add count 1
+                13: set has_cr true
+                _: unit
+            set index add index 1
+    if or has_cr gt count 1 TextBody::Lines count TextBody::Inline
+
+//: 書字方向に対応する命令名を選ぶ。対応しない方向は出力を始める前に拒否する。
+fn text_command %fn GuiWritingMode fn &TextBody Result str GuiError \mode\body:
+    match mode:
+        GuiWritingMode::HorizontalLtr:
+            match body:
+                TextBody::Inline: Result::Ok "NEPLG2_GUI_TEXT_RUN "
+                TextBody::Lines _: Result::Ok "NEPLG2_GUI_TEXT_LINES "
+        GuiWritingMode::VerticalRl:
+            match body:
+                TextBody::Inline: Result::Ok "NEPLG2_GUI_VERTICAL_TEXT_RUN "
+                TextBody::Lines _: Result::Ok "NEPLG2_GUI_VERTICAL_TEXT_LINES "
+        GuiWritingMode::HorizontalRtl:
+            Result::Err GuiError::Unsupported
+        GuiWritingMode::VerticalLr:
+            Result::Err GuiError::Unsupported
+
+//: 文字列と整数で共通の命令名、原点、文字サイズ、配置、色を順に出力する。
+fn text_header %impure fn GuiPoint impure fn i32 impure fn GuiWritingMode impure fn GuiWebTextAlign impure fn Rgba8888 impure fn TextBody Result unit GuiError \origin\size\mode\align\color\body:
     if:
         le size 0
         then:
             Result::Err GuiError::InvalidGeometry
         else:
-            let origin_x %i32 x &origin
-            let origin_y %i32 y &origin
-            let align_label %str gui_web_text_align_label align
-            let red %u8 r &color
-            let green %u8 g &color
-            let blue %u8 b &color
-            let alpha %u8 a &color
-            print "NEPLG2_GUI_TEXT_RUN ";
-            print origin_x;
-            print " ";
-            print origin_y;
-            print " ";
-            print size;
-            print " ";
-            print align_label;
-            print " ";
-            gui_web_stdout_print_u8 red;
-            print " ";
-            gui_web_stdout_print_u8 green;
-            print " ";
-            gui_web_stdout_print_u8 blue;
-            print " ";
-            gui_web_stdout_print_u8 alpha;
-            print " ";
+            match text_command mode &body:
+                Result::Err error:
+                    Result::Err error
+                Result::Ok command:
+                    let origin_x %i32 x &origin
+                    let origin_y %i32 y &origin
+                    let align_label %str gui_web_text_align_label align
+                    let red %u8 r &color
+                    let green %u8 g &color
+                    let blue %u8 b &color
+                    let alpha %u8 a &color
+                    print command;
+                    print origin_x;
+                    print " ";
+                    print origin_y;
+                    print " ";
+                    print size;
+                    print " ";
+                    print align_label;
+                    print " ";
+                    print_channel red;
+                    print " ";
+                    print_channel green;
+                    print " ";
+                    print_channel blue;
+                    print " ";
+                    print_channel alpha;
+                    print " ";
+                    match body:
+                        TextBody::Inline: unit
+                        TextBody::Lines count: println count
+                    Result::Ok unit
+
+//: ## text
+//: 最後の引数が `str` なら文字列、`i32` なら十進表記の整数を描画する。
+//: `text origin 16 GuiWebTextAlign::Left color 42` は横書きで整数を出力する。
+//: `text origin 16 GuiWritingMode::VerticalRl GuiWebTextAlign::Left color "縦書き"` は縦書きで文字列を出力する。
+//: 本文の空白、CR、LF、バックスラッシュを保つ。改行を含む文字列も一度の呼び出しで渡せる。
+//: 左から右への横書きには `GuiWritingMode::HorizontalLtr`、右から左へ列を進める縦書きには `GuiWritingMode::VerticalRl` を使う。
+//: 文字サイズが 0 以下なら `GuiError::InvalidGeometry`、右から左への横書きまたは左から右へ列を進める縦書きなら `GuiError::Unsupported` を返す。
+//: 出力時間は本文のバイト数に比例する。
+pub fn text %impure fn GuiPoint impure fn i32 impure fn GuiWritingMode impure fn GuiWebTextAlign impure fn Rgba8888 impure fn str Result unit GuiError \origin\size\mode\align\color\value:
+    match text_header origin size mode align color text_body value:
+        Result::Err error:
+            Result::Err error
+        Result::Ok _:
             println value;
             Result::Ok unit
+
+//: 書字方向を省略すると、左から右へ進む横書きで文字列を出力する。
+pub fn text %impure fn GuiPoint impure fn i32 impure fn GuiWebTextAlign impure fn Rgba8888 impure fn str Result unit GuiError \origin\size\align\color\value:
+    text origin size GuiWritingMode::HorizontalLtr align color value
+
+//: 指定した書字方向で整数を十進表記のまま出力する。文字サイズと書字方向は文字列と同じ条件で検査する。
+pub fn text %impure fn GuiPoint impure fn i32 impure fn GuiWritingMode impure fn GuiWebTextAlign impure fn Rgba8888 impure fn i32 Result unit GuiError \origin\size\mode\align\color\value:
+    match text_header origin size mode align color TextBody::Inline:
+        Result::Err error:
+            Result::Err error
+        Result::Ok _:
+            println value;
+            Result::Ok unit
+
+//: 書字方向を省略すると、左から右へ進む横書きで整数を出力する。
+pub fn text %impure fn GuiPoint impure fn i32 impure fn GuiWebTextAlign impure fn Rgba8888 impure fn i32 Result unit GuiError \origin\size\align\color\value:
+    text origin size GuiWritingMode::HorizontalLtr align color value
 
 //: gui_web_stdout_action_rect: action hit target を 1 行で出力する
 //:
@@ -420,7 +431,7 @@ fn gui_web_stdout_button_config_is_invalid %fn &GuiWebButtonConfig bool \config:
 //: - example は application model / update / geometry に集中し、legacy stdout transport の command ordering はこの helper が保持します。
 //:
 //: [契約/けいやく]:
-//: - `gui_web_stdout_fill_rect`、`gui_web_stdout_text_run`、`gui_web_stdout_action_rect` の順に出力します。
+//: - `gui_web_stdout_fill_rect`、`text`、`gui_web_stdout_action_rect` の順に出力します。
 //: - rect、action id、text_size は stdout へ 1 command も出す前に検証します。
 //: - invalid config は `GuiError::InvalidGeometry` として返し、partial button output を残しません。
 //: - Canvas や DOM には依存せず、Web legacy stdout transport の line protocol だけを扱います。
@@ -438,7 +449,7 @@ pub fn gui_web_stdout_button %impure fn GuiWebButtonConfig Result unit GuiError 
                     let text_size %i32 gui_web_button_config_text_size &config
                     let text_color %Rgba8888 gui_web_button_config_text_color &config
                     let button_label %str gui_web_button_config_label &config
-                    match gui_web_stdout_text_run origin text_size GuiWebTextAlign::Center text_color button_label:
+                    match text origin text_size GuiWebTextAlign::Center text_color button_label:
                         Result::Ok text_ok:
                             let action %ActionId gui_web_button_config_action &config
                             gui_web_stdout_action_rect rect action

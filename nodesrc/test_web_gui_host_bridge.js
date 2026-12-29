@@ -74,6 +74,27 @@ async function runWebGuiHostBridgeRegression() {
     assert.equal(decoded.value.frame.inputTargets[0].kind, "action-rect");
     assert.equal(decoded.value.frame.inputTargets[0].actionId, 3);
 
+    assert.equal(decoded.value.frame.commands[1].writingMode, "horizontal-tb");
+    const decodeText = writingMode => hostBridge.decodeGuiWebHostPresentedFrame({
+        ...validFrame,
+        commands: [{ ...validFrame.commands[1], writingMode, text: " 縦　書き " }],
+    });
+    for (const mode of ["horizontal-tb", "vertical-rl"]) {
+        const text = decodeText(mode);
+        assert.equal(text.kind, "ok");
+        assert.equal(text.value.frame.commands[0].writingMode, mode);
+        assert.equal(text.value.frame.commands[0].text, " 縦　書き ");
+    }
+    for (const mode of ["vertical-lr", "horizontal-rtl", "horizontal-tb ", "", null, undefined, 1, false, []]) {
+        const rejected = decodeText(mode);
+        assert.equal(rejected.kind, "err");
+        assert.equal(rejected.error.kind, "invalid-text");
+        assert.equal(rejected.error.path, "$.commands.0.writingMode");
+        assert.equal(rejected.error.expected, "horizontal-tb or vertical-rl");
+        const type = Array.isArray(mode) ? "array" : mode === null ? "null" : typeof mode;
+        assert.equal(rejected.error.actual, typeof mode === "string" ? mode : type);
+    }
+
     const invalidColor = hostBridge.decodeGuiWebHostPresentedFrame({
         ...validFrame,
         commands: [

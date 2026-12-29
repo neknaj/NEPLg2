@@ -101,9 +101,13 @@ export function writeGuiPreviewBitmapPixel(
     writeGuiPreviewBitmapColor(buffer.pixels, offset, color);
 }
 
-function writeGuiPreviewBitmapColor(pixels: Uint8ClampedArray, offset: number, color: GuiPreviewColor) {
-    const alpha = color.alpha / 255;
-    if (alpha >= 1) {
+export function writeGuiPreviewBitmapColor(
+    pixels: Uint8ClampedArray,
+    offset: number,
+    color: GuiPreviewColor,
+    alpha: number = color.alpha,
+) {
+    if (alpha >= 255) {
         pixels[offset] = color.red;
         pixels[offset + 1] = color.green;
         pixels[offset + 2] = color.blue;
@@ -113,11 +117,14 @@ function writeGuiPreviewBitmapColor(pixels: Uint8ClampedArray, offset: number, c
     if (alpha <= 0) {
         return;
     }
-    const inverseAlpha = 1 - alpha;
-    pixels[offset] = Math.round(color.red * alpha + pixels[offset] * inverseAlpha);
-    pixels[offset + 1] = Math.round(color.green * alpha + pixels[offset + 1] * inverseAlpha);
-    pixels[offset + 2] = Math.round(color.blue * alpha + pixels[offset + 2] * inverseAlpha);
-    pixels[offset + 3] = Math.round(255 * alpha + pixels[offset + 3] * inverseAlpha);
+    // 標準ライブラリと同じ整数演算で、透明度を乗じていない RGBA を合成する。
+    const foreground = alpha * 255;
+    const background = pixels[offset + 3] * (255 - alpha);
+    const total = foreground + background;
+    pixels[offset] = Math.floor((color.red * foreground + pixels[offset] * background) / total);
+    pixels[offset + 1] = Math.floor((color.green * foreground + pixels[offset + 1] * background) / total);
+    pixels[offset + 2] = Math.floor((color.blue * foreground + pixels[offset + 2] * background) / total);
+    pixels[offset + 3] = Math.floor(total / 255);
 }
 
 function guiPreviewPositiveSize(value: number): number {

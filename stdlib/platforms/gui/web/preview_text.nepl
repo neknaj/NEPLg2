@@ -1,0 +1,149 @@
+//: # Web プレビューの文字列と描画結果の受け渡し
+//: ホストは描画要求を番号順に保持し、文字列を UTF-8 で渡す。
+//: 描画結果のアドレスは転送中だけ有効である。ホストは呼び出しから戻る前に画素を複製する。
+
+#indent 4
+
+#import "core/gui/geometry" as { GuiPoint, GuiSize, GuiRect }
+#import "alloc/io/bytebuf" as *
+#import "alloc/io/bytebuilder" as *
+#import "core/gui/font" as *
+#import "core/gui/geometry" as geometry
+#import "core/option" as *
+#import "platforms/gui/web/text_align" as *
+#import "core/math" as *
+#import "core/mem/internal" as mem_internal
+#import "core/result" as *
+
+#extern "nepl_gui_web" "preview_text_info" fn info %impure fn i32 impure fn i32 i32
+#extern "nepl_gui_web" "preview_text_byte" fn read_byte %impure fn i32 impure fn i32 i32
+#extern "nepl_gui_web" "preview_text_present" fn publish %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+
+//: 幅、高さ、原点、1 em の長さは描画先の画素単位である。
+pub struct PreviewText:
+    text %str
+    em %i32
+    mode %GuiWritingMode
+    screen %GuiSize
+    origin %GuiPoint
+    align %GuiWebTextAlign
+
+//: ホストとの転送時に発生するエラーである。数値への変換はプレビューの入口で行う。
+pub enum PreviewTransferError:
+    InvalidStyle
+    InvalidText
+    Storage
+    Publish
+
+//: ホストから受け取った値はバイトに収まることを確認してから追加する。
+//: 失敗したときもビルダーの所有権を回収し、確保済みの領域を解放する。
+fn read_text %impure fn i32 impure fn i32 Result str PreviewTransferError \index\size:
+    match byte_builder_with_capacity size:
+        Result::Err _: Result::Err PreviewTransferError::Storage
+        Result::Ok start:
+            let mut bytes start
+            let mut offset 0
+            let mut failure %Option PreviewTransferError Option::None
+            while lt offset size:
+                do:
+                    let value read_byte index offset
+                    if or lt value 0 gt value 255:
+                        then:
+                            set failure Option::Some PreviewTransferError::InvalidText
+                            set offset size
+                        else:
+                            match push bytes value:
+                                Result::Err cause:
+                                    set bytes byte_builder_error_builder cause
+                                    set failure Option::Some PreviewTransferError::Storage
+                                    set offset size
+                                Result::Ok next:
+                                    set bytes next
+                                    set offset add offset 1
+            match failure:
+                Option::Some e:
+                    free bytes
+                    Result::Err e
+                Option::None:
+                    match finish bytes:
+                        Result::Err cause:
+                            free cause
+                            Result::Err PreviewTransferError::Storage
+                        Result::Ok buf:
+                            match from_utf8 buf:
+                                Result::Ok text: Result::Ok text
+                                Result::Err cause:
+                                    match cause:
+                                        StdErrorKind::OutOfMemory: Result::Err PreviewTransferError::Storage
+                                        _: Result::Err PreviewTransferError::InvalidText
+
+//: プレビューで受理する組方向は横書きと右から左へ列を進める縦書きである。
+fn writing_mode %fn i32 Option GuiWritingMode \raw:
+    match raw:
+        0: Option::Some GuiWritingMode::HorizontalLtr
+        1: Option::Some GuiWritingMode::VerticalRl
+        _: Option::None
+
+//: 文字の進行方向に沿って先頭、中央、末尾のいずれかを指定する。
+fn alignment %fn i32 Option GuiWebTextAlign \raw:
+    match raw:
+        0: Option::Some GuiWebTextAlign::Left
+        1: Option::Some GuiWebTextAlign::Center
+        2: Option::Some GuiWebTextAlign::Right
+        _: Option::None
+
+//: 描画要求を読み、組方向、配置、描画先の寸法と文字列を検査する。
+//: UTF-8 のバイト数に比例する時間と領域を使う。
+pub fn read %impure fn i32 Result PreviewText PreviewTransferError \index:
+    let size info index 0
+    let em info index 1
+    let direction info index 2
+    let width info index 3
+    let height info index 4
+    let origin geometry::gui_point_new info index 5 info index 6
+    let layout info index 7
+    let extent and ge width 0 ge height 0
+    let scale and gt em 0 le em 1024
+    if lt size 0:
+        then: Result::Err PreviewTransferError::InvalidText
+        else:
+            if and extent scale:
+                then:
+                    let screen geometry::gui_size_new width height
+                    match writing_mode direction:
+                        Option::None: Result::Err PreviewTransferError::InvalidStyle
+                        Option::Some mode:
+                            match alignment layout:
+                                Option::None: Result::Err PreviewTransferError::InvalidStyle
+                                Option::Some align:
+                                    match read_text index size:
+                                        Result::Err e: Result::Err e
+                                        Result::Ok text: Result::Ok PreviewText text em mode screen origin align
+                else: Result::Err PreviewTransferError::InvalidStyle
+
+//: 同期転送の成否を正規化する。ホスト側のエラー番号を描画器には渡さない。
+fn published %fn i32 Result unit PreviewTransferError \status:
+    if eq status 0:
+        then: Result::Ok unit
+        else: Result::Err PreviewTransferError::Publish
+
+//: 空文字と画面外への描画では転送する画素がないことを明示する。
+pub fn present_empty %impure fn i32 Result unit PreviewTransferError \index:
+    published publish index 0 0 0 0 0
+
+//: 行優先で隙間のない RGBA8888 に限り、借用中の領域を同期転送する。
+//: 画素数の上限を検査してから積を計算する。ホスト側でも領域と描画先の範囲を検査する。
+pub fn present %impure fn i32 impure fn &ByteBuf impure fn GuiRect Result unit PreviewTransferError \index\bytes\rect:
+    let width geometry::width &rect
+    let height geometry::height &rect
+    let left geometry::x &rect
+    let top geometry::y &rect
+    let size and and gt width 0 le width 8192 and gt height 0 le height 8192
+    if and size and ge left 0 ge top 0:
+        then:
+            if eq len bytes mul 4 mul width height:
+                then:
+                    let address mem_internal::mem_ptr_addr data_ptr bytes
+                    published publish index address width height left top
+                else: Result::Err PreviewTransferError::Publish
+        else: Result::Err PreviewTransferError::InvalidStyle
