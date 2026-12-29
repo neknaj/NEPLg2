@@ -1682,12 +1682,26 @@ impl Parser {
         let body = if self.consume_if(&TokenKind::Colon) {
             self.parse_block_after_colon()?
         } else {
-            let expr = self.parse_prefix_expr(TokenEnd::Line)?;
+            // コロンを省略した本文も単行であり、次の行のパイプは外側の式に属する。
+            self.single_line_block_depth += 1;
+            let parsed = self.parse_prefix_expr(TokenEnd::Line);
+            self.single_line_block_depth -= 1;
+            let expr = parsed?;
             Block {
                 span: expr.span,
                 items: vec![Stmt::Expr(expr)],
             }
         };
+        if body.items.is_empty()
+            || matches!(body.items.as_slice(), [Stmt::Expr(expr)] if expr.items.is_empty())
+        {
+            self.push_error_with_code(
+                DiagnosticCode::Parser(ParserDiagnosticCode::TokenExpected),
+                "expected an expression in the lambda body",
+                params_span,
+            );
+            return None;
+        }
         Some(self.build_lambda_block(params, params_span, body))
     }
 
@@ -1773,13 +1787,15 @@ impl Parser {
                 no_progress_steps = 0;
             }
 
-            if self.is_pipe_continuation() && self.check(&TokenKind::Newline) {
-                self.next(); // skip newline to continue expression
+            // 式の終端に該当しない改行はパイプの直前に限られる。
+            if matches!(self.peek_kind_at(0), Some(TokenKind::Newline)) {
+                self.next();
             }
             if let Some(item) = self.take_literal_item() {
                 items.push(item);
                 continue;
             }
+            let mut closed_block = false;
             match self.peek_kind()? {
                 TokenKind::Semicolon => {
                     while self.consume_if(&TokenKind::Semicolon) {
@@ -1921,7 +1937,7 @@ impl Parser {
                             }
                         }
                     }
-                    break;
+                    closed_block = true;
                 }
                 // Semicolons are handled at statement level (parse_stmt),
                 // do not include them inside PrefixExpr items.
@@ -1934,9 +1950,8 @@ impl Parser {
                     items.push(item);
                 }
                 TokenKind::Backslash => {
-                    let item = self.parse_lambda_expr_item()?;
-                    items.push(item);
-                    break;
+                    items.push(self.parse_lambda_expr_item()?);
+                    closed_block = true;
                 }
                 TokenKind::Minus => {
                     let span = self.next()?.span;
@@ -2002,7 +2017,7 @@ impl Parser {
                         self.expect(&TokenKind::RAngle)?;
                     }
 
-                    let layout = self.check(&TokenKind::Colon);
+                    closed_block = self.check(&TokenKind::Colon);
                     let args = self.parse_intrinsic_operands(kw_span)?;
                     let end_span = self.previous_span().unwrap_or(name_span);
                     items.push(PrefixItem::Intrinsic(
@@ -2015,10 +2030,6 @@ impl Parser {
                         },
                         kw_span.join(end_span).unwrap_or(kw_span),
                     ));
-                    // 字下げの終了時には改行も消費している。後続の文は別の式として読む。
-                    if layout && !self.check(&TokenKind::Pipe) && !self.is_pipe_continuation() {
-                        break;
-                    }
                 }
                 TokenKind::KwIf => {
                     let span = self.next().unwrap().span;
@@ -2042,8 +2053,8 @@ impl Parser {
                 }
                 TokenKind::KwBlock => {
                     let span = self.next().unwrap().span;
-                    if self.consume_if(&TokenKind::Colon) {
-                        let block = if self.check(&TokenKind::Newline) {
+                    let block = if self.consume_if(&TokenKind::Colon) {
+                        if self.check(&TokenKind::Newline) {
                             self.parse_block_after_colon()?
                         } else {
                             let err_span = self.peek_span().unwrap_or(span);
@@ -2053,26 +2064,26 @@ impl Parser {
                                 err_span,
                             );
                             self.parse_single_line_block(err_span, TokenEnd::Line)?
-                        };
-                        let bspan = block.span;
-                        items.push(PrefixItem::Block(block, bspan));
-                        break;
+                        }
                     } else {
-                        let block = self.parse_single_line_block(span, TokenEnd::Line)?;
-                        let bspan = block.span;
-                        items.push(PrefixItem::Block(block, bspan));
-                        break;
-                    }
+                        self.parse_single_line_block(span, TokenEnd::Line)?
+                    };
+                    let bspan = block.span;
+                    items.push(PrefixItem::Block(block, bspan));
+                    closed_block = true;
                 }
                 TokenKind::KwMlstr => {
                     let span = self.next().unwrap().span;
                     if self.consume_if(&TokenKind::Colon) {
                         if let Some(content) = self.parse_mlstr_layout(span) {
-                            let cspan = span.join(self.peek_span().unwrap_or(span)).unwrap_or(span);
+                            let end = self.previous_span().unwrap_or(span);
+                            let cspan = span.join(end).unwrap_or(span);
                             items.push(PrefixItem::Literal(Literal::Str(content), cspan));
                         }
+                    } else {
+                        break;
                     }
-                    break;
+                    closed_block = true;
                 }
                 TokenKind::KwTuple => {
                     let span = self.next().unwrap().span;
@@ -2083,17 +2094,16 @@ impl Parser {
                             args,
                             span.join(block.span).unwrap_or(span),
                         ));
-                        if self.check(&TokenKind::Pipe) || self.is_pipe_continuation() {
-                            continue;
-                        }
+                    } else {
+                        break;
                     }
-                    break;
+                    closed_block = true;
                 }
                 TokenKind::KwMatch => {
                     let m = self.parse_match_expr()?;
                     let sp = m.span;
                     items.push(PrefixItem::Match(m, sp));
-                    break;
+                    closed_block = true;
                 }
                 TokenKind::At | TokenKind::Ident(_) => {
                     let ident_item = self.parse_ident_symbol_item(&items, true, true)?;
@@ -2115,6 +2125,10 @@ impl Parser {
                     );
                     self.next();
                 }
+            }
+            // 字下げを閉じると改行も消費される。同じ深さのパイプだけが式を継続する。
+            if closed_block && !self.is_pipe_continuation() {
+                break;
             }
         }
 
@@ -3826,25 +3840,23 @@ impl Parser {
             TokenEnd::ThenBranch => {
                 self.check(&TokenKind::KwElse) || self.is_end(&TokenEnd::Line)
             }
-            TokenEnd::Line => {
-                if self.is_pipe_continuation() {
-                    false
-                } else {
-                    self.peek_kind().map_or(true, |k| {
-                        matches!(k, TokenKind::Newline | TokenKind::Dedent | TokenKind::Eof)
-                    })
-                }
-            }
+            TokenEnd::Line => match self.peek_kind_at(0) {
+                Some(TokenKind::Newline) => !self.is_pipe_continuation(),
+                Some(TokenKind::Dedent | TokenKind::Eof) | None => true,
+                _ => false,
+            },
         }
     }
 
+    /// 字下げを閉じた直後はパイプが先頭に来る。単行の本文は必ず改行で閉じる。
     fn is_pipe_continuation(&self) -> bool {
-        if self.peek_kind() == Some(TokenKind::Newline) {
-            if let Some(tok) = self.tokens.get(self.pos + 1) {
-                return matches!(tok.kind, TokenKind::Pipe);
+        match self.peek_kind_at(0) {
+            Some(TokenKind::Pipe) => true,
+            Some(TokenKind::Newline) if self.single_line_block_depth == 0 => {
+                matches!(self.peek_kind_at(1), Some(TokenKind::Pipe))
             }
+            _ => false,
         }
-        false
     }
 
     /// 単行ブロックは行末か、外側の構文で指定された区切りまでを含む。

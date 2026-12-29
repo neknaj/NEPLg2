@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 use crate::types::{TypeId, TypeKind};
 
 use super::call_expectations::{CallSignature, PipeInput};
-use super::env::BindingKind;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
@@ -21,10 +20,7 @@ impl<'a> BlockChecker<'a> {
         if !self.is_unresolved_overloaded_callable_entry(entry) {
             return false;
         }
-        let supplied = stack.len() - base - 1;
-        entry.call_candidates().iter().any(|binding| {
-            matches!(binding.kind, BindingKind::Func { arity, .. } if arity == supplied)
-        })
+        entry.has_declared_arity(stack.len() - base - 1)
     }
 
     /// An incomplete outer call stays on the stack while its last argument

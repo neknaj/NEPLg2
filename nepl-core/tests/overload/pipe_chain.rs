@@ -183,6 +183,93 @@ fn argument_count_is_rechecked_after_nested_prefix_calls() {
     }
 }
 
+const CHOOSE_SHORT: &str = r"fn choose <.T> %fn bool fn .T .T \_flag\x: x";
+const CHOOSE_LONG: &str = r"fn choose <.T> %fn i32 fn .T fn .T .T \_n\_x\y: y";
+const SHOW: &str = r"fn show %fn i32 i32 \x: x
+fn show %fn bool i32 \x: if x 1 2";
+
+#[test]
+fn pipe_reduces_the_shorter_overload_after_argument_projection() {
+    let callbacks = r"fn keep %fn i32 i32 \x: x
+fn apply %fn i32 fn fn i32 i32 i32 \x\f: f x
+fn apply %fn bool fn fn i32 i32 i32 \_x\f: f 0";
+    for pair in [[CHOOSE_SHORT, CHOOSE_LONG], [CHOOSE_LONG, CHOOSE_SHORT]] {
+        let defs = [pair[0], pair[1], SHOW, callbacks].join("\n");
+        for (expr, expected) in [
+            ("show choose true 42", 42),
+            ("choose true 42 |> show", 42),
+            ("true |> choose 42 |> show", 42),
+            ("%i32 choose true 42 |> show", 42),
+            ("choose true %i32 42 |> show", 42),
+            ("true |> choose<i32> 42 |> show", 42),
+            ("choose<bool> true false |> show", 2),
+            ("choose true 42 |> apply @keep", 42),
+            ("choose true 42 |> apply \\x:\n        x", 42),
+            ("1 |> choose<i32> 41 42 |> show", 42),
+        ] {
+            let source = mixed_source(&defs, expr);
+            assert_eq!(run_main_i32(&source), expected, "{source}");
+        }
+    }
+}
+
+#[test]
+fn pipe_uses_the_selected_result_and_effect() {
+    let pure = [
+        r"fn choose %fn bool bool \x: x",
+        r"fn choose %impure fn i32 impure fn i32 i32 \_x\y: y",
+        SHOW,
+    ]
+    .join("\n");
+    let impure = [
+        r"fn choose %impure fn bool bool \x: x",
+        r"fn choose %fn i32 fn i32 i32 \_x\y: y",
+        SHOW,
+    ]
+    .join("\n");
+    let expr = "false |> choose |> show";
+    assert_eq!(run_main_i32(&mixed_source(&pure, expr)), 2);
+    let source = mixed_source(&impure, expr);
+    let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
+    let errors = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.code.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(errors, ["effect.pure.calls_impure"], "{diagnostics:#?}");
+    let source = source.replace("fn main %fn", "fn main %impure fn");
+    assert_eq!(run_main_i32(&source), 2);
+}
+
+#[test]
+fn pipe_preserves_short_overload_errors_and_argument_spans() {
+    let generic = [CHOOSE_SHORT, CHOOSE_LONG, SHOW].join("\n");
+    let ambiguous = [
+        r"fn choose %fn bool i32 \_: 42",
+        r"fn choose %fn bool bool \x: x",
+        r"fn choose %fn i32 fn bool i32 \x\_: x",
+        SHOW,
+    ]
+    .join("\n");
+    for (defs, expr, code, marked) in [
+        (&generic, "choose 42 true |> show", "type.overload.no_match", "42"),
+        (&generic, "true |> choose<i32> false |> show", "type.overload.no_match", "false"),
+        (&ambiguous, "true |> choose |> show", "type.overload.ambiguous", "choose"),
+    ] {
+        let source = mixed_source(defs, expr);
+        let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
+        let errors = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| {
+                let span = d.primary.span;
+                (d.code.as_str(), &source[span.start as usize..span.end as usize])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(errors, [(code, marked)], "{source}\n{diagnostics:#?}");
+    }
+}
+
 #[test]
 fn matching_argument_prefixes_conflict_in_either_declaration_order() {
     let generic = r"fn select <.T> %fn .T fn i32 i32 \a\b: b";

@@ -10,6 +10,7 @@ use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::diagnostics::type_error;
+use super::env::BindingKind;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, FieldAccessorKind, StackEntry};
 
@@ -43,6 +44,14 @@ macro_rules! call_reduction_dump {
             call_reduction_log!($($arg)*);
         }
     };
+}
+
+impl StackEntry {
+    pub(super) fn has_declared_arity(&self, supplied: usize) -> bool {
+        self.call_candidates().iter().any(|binding| {
+            matches!(binding.kind, BindingKind::Func { arity, .. } if arity == supplied)
+        })
+    }
 }
 
 impl<'a> BlockChecker<'a> {
@@ -239,15 +248,24 @@ impl<'a> BlockChecker<'a> {
             {
                 break;
             }
-            let chosen_callable = self.choose_callable_type_by_available_arity(
-                stack[func_pos].call_candidates(),
-                &stack[func_pos + 1..],
-            );
-            let ty_for_infer = chosen_callable
-                .map(|(_, ty)| ty)
-                .unwrap_or(stack[func_pos].ty);
-            let (inst_ty, _fresh_args) = if !stack[func_pos].type_args.is_empty() {
-                (ty_for_infer, stack[func_pos].type_args.clone())
+            let callee = &stack[func_pos];
+            let supplied = &stack[func_pos + 1..];
+            let candidates = callee.call_candidates();
+            // 絞り込み後に一つだけ残れば、宣言から引数型、結果型、effect をまとめて取得する。
+            // 複数の候補が残る場合も、式の終端で宣言と実引数の個数が一致すれば、
+            // 仮型の推定に使ったトークン数にかかわらず通常の候補選択に渡す。
+            let (ty_for_infer, arity) = if let [only] = candidates {
+                (only.ty, None)
+            } else if let Some((arity, ty)) =
+                self.choose_callable_type_by_available_arity(candidates, supplied)
+            {
+                (ty, Some(arity))
+            } else {
+                let complete = following.is_empty() && callee.has_declared_arity(supplied.len());
+                (callee.ty, complete.then_some(supplied.len()))
+            };
+            let (inst_ty, _fresh_args) = if !callee.type_args.is_empty() {
+                (ty_for_infer, callee.type_args.clone())
             } else {
                 let (inst_ty, fresh_args, _mapping) = self.ctx.instantiate(ty_for_infer);
                 (inst_ty, fresh_args)
@@ -269,7 +287,7 @@ impl<'a> BlockChecker<'a> {
                     break;
                 }
             };
-            let needed_args = chosen_callable.map(|(arity, _)| arity).unwrap_or(params.len());
+            let needed_args = arity.unwrap_or(params.len());
             let consume_unit_sugar = needed_args == 0
                 && stack
                     .get(func_pos + 1)
@@ -383,7 +401,7 @@ impl<'a> BlockChecker<'a> {
                     label,
                     self.ctx.type_to_string(inst_ty),
                     func_pos,
-                    params.len(),
+                    needed_args,
                     func_entry.assign
                 );
                 if label == "reduce_calls_guarded" {
