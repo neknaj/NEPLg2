@@ -1,4 +1,6 @@
-# NEPLg2.1 - Neknaj Expression Prefix Language General-purpose 2
+<p align="center">
+  <img src="NEPLg2.png" alt="NEPLg2.1 のロゴ画像" width="660">
+</p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/neknaj/NEPLg2/ci.yml?branch=main&label=CI)](https://github.com/neknaj/NEPLg2/actions/workflows/ci.yml?query=branch%3Amain)
 [![License](https://img.shields.io/github/license/neknaj/NEPLg2)](LICENSE)
